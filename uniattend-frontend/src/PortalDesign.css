@@ -1,0 +1,2014 @@
+/* ========================================
+   DESIGN SYSTEM
+======================================== */
+
+.app {
+    --primary: #6759df;
+    --primary-light: #f0edff;
+    --canvas: #f3f5f9;
+    --surface: #ffffff;
+    --text: #182136;
+    --muted: #69758a;
+    --border: #e1e6ef;
+    --radius: 13px;
+
+    background: var(--canvas);
+    color: var(--text);
+}
+
+.digital-logo {
+    display: grid;
+    place-items: center;
+    width: 41px;
+    height: 41px;
+    flex-shrink: 0;
+
+    color: white;
+    background: linear-gradient(145deg, #9684ff, #5e4bd6);
+    border-radius: 11px;
+
+    box-shadow: 0 4px 18px #7765eb30;
+}
+
+
+/* ========================================
+   LANDING PAGE
+======================================== */
+
+.landing {
+    min-height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+
+    color: #ffffff;
+
+    background:
+            radial-gradient(
+                    ellipse at 80% 20%,
+                    #30275880,
+                    transparent 45%
+            ),
+            radial-gradient(
+                    ellipse at 10% 90%,
+                    #16355060,
+                    transparent 40%
+            ),
+            #0a1020;
+}
+
+.landing-nav,
+.landing-main,
+.landing-footer {
+    width: 100%;
+    max-width: 1320px;
+    margin: 0 auto;
+    padding-left: 48px;
+    padding-right: 48px;
+}
+
+.landing-nav {
+    min-height: 88px;
+
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+
+    border-bottom: 1px solid #ffffff12;
+}
+
+.landing-brand {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+
+    font-size: 27px;
+    font-weight: 750;
+    letter-spacing: -1.5px;
+}
+
+.landing-brand > span > span {
+    color: #ad9cff;
+}
+
+.landing-university {
+    color: #96a2bc;
+    font-size: 10px;
+    letter-spacing: 2px;
+}
+
+.landing-main {
+    flex: 1;
+    padding-top: 60px;
+    padding-bottom: 50px;
+}
+
+.landing-hero {
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    align-items: center;
+    gap: 40px;
+}
+
+.landing-copy {
+    position: relative;
+    z-index: 2;
+}
+
+.landing-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    color: #b2a5f7;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 2.4px;
+}
+
+.signal-dot {
+    height: 7px;
+    width: 7px;
+    border-radius: 50%;
+
+    background: #99e7d2;
+    box-shadow: 0 0 15px #6ee7b7;
+}
+
+.landing-copy h1 {
+    margin: 25px 0;
+
+    font-size: clamp(48px, 6vw, 86px);
+    line-height: 1.02;
+    font-weight: 650;
+    letter-spacing: -4.5px;
+}
+
+.landing-copy h1 span {
+    background: linear-gradient(
+            100deg,
+            #b8a5ff,
+            #8ea6fc,
+            #83d9d4
+    );
+
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+}
+
+.landing-copy p {
+    max-width: 470px;
+
+    color: #a6b1c8;
+    font-size: 16px;
+    line-height: 1.9;
+}
+
+.landing-version {
+    display: inline-block;
+    margin-top: 27px;
+
+    color: #8491ac;
+    font-size: 11px;
+    letter-spacing: 0.5px;
+}
+
+
+/* ========================================
+   DIGITAL ILLUSTRATION
+======================================== */
+
+.digital-visual {
+    position: relative;
+
+    min-height: 350px;
+
+    display: grid;
+    place-items: center;
+
+    background-image:
+            linear-gradient(#8c9dc00b 1px, transparent 1px),
+            linear-gradient(90deg, #8c9dc00b 1px, transparent 1px);
+
+    background-size: 28px 28px;
+}
+
+.orbit {
+    position: absolute;
+
+    width: 86%;
+    height: 48%;
+
+    border: 1px solid #9d8dff40;
+    border-radius: 50%;
+
+    pointer-events: none;
+}
+
+.orbit-one {
+    transform: rotate(-25deg);
+}
+
+.orbit-two {
+    transform: rotate(25deg);
+    border-color: #7199e740;
+}
+
+.orbit-three {
+    width: 58%;
+    height: 70%;
+    border-color: #9d8dff20;
+}
+
+.scan-core {
+    position: relative;
+    overflow: hidden;
+
+    display: grid;
+    place-items: center;
+
+    width: 140px;
+    height: 140px;
+
+    border: 1px solid #a28eff80;
+    border-radius: 30px;
+
+    background: linear-gradient(
+            145deg,
+            #393065,
+            #151c35
+    );
+
+    color: #c3b4ff;
+
+    box-shadow:
+            0 0 65px #7964e735,
+            inset 0 0 25px #9284e721;
+}
+
+.scan-line {
+    position: absolute;
+
+    top: 25%;
+    left: 15%;
+    width: 70%;
+    height: 1px;
+
+    background: #99f5e1;
+    box-shadow: 0 0 12px #99f5e1;
+
+    animation: scanning 4s ease-in-out infinite;
+}
+
+@keyframes scanning {
+    0%, 100% {
+        top: 25%;
+    }
+
+    50% {
+        top: 75%;
+    }
+}
+
+.floating-module {
+    position: absolute;
+
+    display: flex;
+    align-items: center;
+    gap: 13px;
+
+    padding: 17px 20px;
+
+    border: 1px solid #94a5dd30;
+    border-radius: 13px;
+
+    background: #19233bde;
+    backdrop-filter: blur(15px);
+
+    box-shadow: 0 18px 40px #00000030;
+}
+
+.floating-module > div {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.floating-module small {
+    color: #9ba8c4;
+    font-size: 8px;
+    letter-spacing: 1.5px;
+}
+
+.floating-module strong {
+    font-size: 12px;
+    font-weight: 550;
+}
+
+.module-schedule {
+    top: 14%;
+    right: 0;
+    color: #b8abff;
+}
+
+.module-attendance {
+    bottom: 15%;
+    left: 0;
+    color: #98ded1;
+}
+
+.visual-point {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+
+    background: #c6baff;
+    border-radius: 50%;
+
+    box-shadow: 0 0 15px #b3a4ff;
+}
+
+.point-one {
+    top: 23%;
+    left: 25%;
+}
+
+.point-two {
+    bottom: 25%;
+    right: 20%;
+    background: #99e7d2;
+}
+
+.visual-caption {
+    position: absolute;
+    bottom: 0;
+
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: #8b98b5;
+}
+
+
+/* ========================================
+   PORTAL SELECTION
+======================================== */
+
+.portal-selection {
+    margin-top: 45px;
+}
+
+.selection-heading > span {
+    color: #9388d0;
+    font-size: 10px;
+    letter-spacing: 2px;
+}
+
+.selection-heading h2 {
+    margin: 10px 0 22px;
+
+    color: #ecf0fb;
+    font-size: 25px;
+    font-weight: 550;
+    letter-spacing: -0.8px;
+}
+
+.portal-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+}
+
+.portal-option {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+
+    padding: 26px;
+
+    text-align: left;
+    color: #ffffff;
+
+    border: 1px solid #8293c42c;
+    border-radius: 17px;
+
+    background: linear-gradient(
+            135deg,
+            #ffffff0b,
+            #ffffff03
+    );
+
+    transition:
+            transform 0.25s ease,
+            background 0.25s ease,
+            border-color 0.25s ease;
+}
+
+.portal-option:hover {
+    transform: translateY(-5px);
+    background: #7664e415;
+    border-color: #9f8fff;
+}
+
+.lecturer-option:hover {
+    border-color: #75d5c1;
+    background: #67c9bc10;
+}
+
+.portal-option-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+
+    color: #b0a2f9;
+}
+
+.portal-option-icon {
+    display: grid;
+    place-items: center;
+
+    width: 52px;
+    height: 52px;
+
+    border: 1px solid #a28cff30;
+    border-radius: 12px;
+
+    background: #a28cff12;
+    color: #c0b1ff;
+}
+
+.lecturer-option .portal-option-top,
+.lecturer-option .portal-option-icon {
+    color: #8bdacb;
+}
+
+.lecturer-option .portal-option-icon {
+    background: #72d7c310;
+    border-color: #72d7c330;
+}
+
+.portal-option h3 {
+    margin-bottom: 9px;
+
+    font-size: 23px;
+    font-weight: 600;
+    letter-spacing: -0.7px;
+}
+
+.portal-option p {
+    max-width: 360px;
+
+    font-size: 13px;
+    color: #a6b1c8;
+    line-height: 1.75;
+}
+
+.portal-enter {
+    padding-top: 16px;
+    border-top: 1px solid #ffffff12;
+
+    font-size: 12px;
+    font-weight: 550;
+    color: #c1b3ff;
+}
+
+.lecturer-option .portal-enter {
+    color: #91decd;
+}
+
+.landing-footer {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+
+    padding-top: 22px;
+    padding-bottom: 22px;
+
+    border-top: 1px solid #ffffff12;
+
+    color: #8491ac;
+    font-size: 11px;
+}
+
+
+/* ========================================
+   PORTAL NAVIGATION
+======================================== */
+
+.portal-header {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+
+    background: #ffffffee;
+    backdrop-filter: blur(18px);
+
+    border-bottom: 1px solid var(--border);
+}
+
+.portal-header-inner {
+    max-width: 1440px;
+    min-height: 78px;
+
+    margin: auto;
+    padding: 0 35px;
+
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 25px;
+}
+
+.portal-brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+
+    border: none;
+    padding: 0;
+    background: transparent;
+
+    color: #182136;
+    font-size: 24px;
+    font-weight: 750;
+    letter-spacing: -1.3px;
+}
+
+.portal-nav {
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+}
+
+.portal-nav button {
+    position: relative;
+
+    min-height: 78px;
+    padding: 0 17px;
+
+    border: none;
+    background: transparent;
+
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 550;
+    white-space: nowrap;
+}
+
+.portal-nav button:hover {
+    color: var(--primary);
+}
+
+.portal-nav button.active {
+    color: var(--primary);
+    font-weight: 650;
+}
+
+.portal-nav button.active::after {
+    content: "";
+
+    position: absolute;
+    bottom: 0;
+    left: 13px;
+    right: 13px;
+
+    height: 3px;
+    border-radius: 3px 3px 0 0;
+    background: var(--primary);
+}
+
+.portal-user-controls {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+}
+
+.portal-bell,
+.switch-portal {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+
+    min-height: 36px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: white;
+    color: var(--muted);
+}
+
+.portal-bell {
+    width: 36px;
+}
+
+.portal-bell-dot {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+
+    width: 7px;
+    height: 7px;
+
+    border-radius: 50%;
+    background: #7463e9;
+}
+
+.switch-portal {
+    padding: 0 10px;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.portal-bell:hover,
+.switch-portal:hover {
+    color: var(--primary);
+    background: var(--primary-light);
+}
+
+.portal-profile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    padding-left: 15px;
+    border-left: 1px solid var(--border);
+}
+
+.portal-avatar {
+    display: grid;
+    place-items: center;
+
+    width: 36px;
+    height: 36px;
+
+    border-radius: 10px;
+    background: #eeebff;
+    color: #6759df;
+
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.portal-profile-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.portal-profile-text strong {
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.portal-profile-text span {
+    color: var(--muted);
+    font-size: 11px;
+}
+
+
+/* ========================================
+   WORKSPACE REFINEMENT
+======================================== */
+
+.app .workspace {
+    max-width: 1280px;
+    padding-top: 45px;
+}
+
+.app .page {
+    gap: 25px;
+}
+
+.app .page-heading h1 {
+    font-size: clamp(28px, 3vw, 38px);
+    letter-spacing: -1.8px;
+    font-weight: 650;
+}
+
+.app .page-heading p {
+    font-size: 13px;
+}
+
+.app .panel {
+    padding: 26px;
+    border-radius: 13px;
+    box-shadow: 0 3px 12px #18213604;
+}
+
+.app .panel-heading h2 {
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.app .metric {
+    font-weight: 600;
+    letter-spacing: -2px;
+}
+
+.app .focus-card {
+    min-height: 250px;
+    border-radius: 17px;
+
+    background:
+            radial-gradient(
+                    ellipse at right top,
+                    #6455b840,
+                    transparent 55%
+            ),
+            linear-gradient(125deg, #11192e, #212d4b);
+}
+
+.app .focus-card::after {
+    width: 400px;
+    height: 400px;
+    right: -30px;
+    top: -170px;
+
+    border-color: #ffffff18;
+}
+
+.app .focus-card h2 {
+    font-weight: 600;
+    letter-spacing: -1.4px;
+}
+
+.app .focus-card.live {
+    border: 1px solid #78baab;
+}
+
+.app .check-in-button {
+    background: #b7efdd;
+    border-radius: 8px;
+}
+
+.app .data-table th {
+    background: #f5f7fa;
+    font-size: 11px;
+    letter-spacing: 0.35px;
+}
+
+.app .data-table td {
+    padding-top: 18px;
+    padding-bottom: 18px;
+}
+
+.app .inbox {
+    border-radius: 13px;
+}
+
+.app .message-row.selected {
+    background: #f3f0ff;
+}
+
+
+/* ========================================
+   SHARED STUDENT / LECTURER TIMETABLE
+======================================== */
+
+.schedule-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 15px;
+}
+
+.schedule-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+
+    padding: 4px;
+
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #e9edf4;
+}
+
+.schedule-tabs button {
+    padding: 9px 16px;
+
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 550;
+}
+
+.schedule-tabs button.active {
+    background: white;
+    color: var(--primary);
+    box-shadow: 0 2px 6px #17223810;
+}
+
+.schedule-timezone {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.schedule-container {
+    overflow: hidden;
+
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+}
+
+.schedule-scroll {
+    overflow-x: auto;
+}
+
+.schedule-grid {
+    display: grid;
+    min-width: 850px;
+}
+
+.schedule-grid.day-view {
+    min-width: 0;
+}
+
+.schedule-corner,
+.schedule-day-heading {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+
+    min-height: 67px;
+    padding: 13px;
+
+    background: #fafbfc;
+
+    border-bottom: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+}
+
+.schedule-corner {
+    color: var(--muted);
+    font-size: 10px;
+}
+
+.schedule-day-heading strong {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.schedule-day-heading span {
+    color: var(--primary);
+    font-size: 10px;
+}
+
+.schedule-day-heading.today {
+    background: #eeebff;
+    color: var(--primary);
+}
+
+.schedule-hours {
+    position: relative;
+    border-right: 1px solid var(--border);
+}
+
+.schedule-hours > span {
+    position: absolute;
+
+    left: 13px;
+    padding-top: 6px;
+
+    color: var(--muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.schedule-day {
+    position: relative;
+    overflow: hidden;
+
+    border-right: 1px solid #e6eaf1;
+
+    background-image: repeating-linear-gradient(
+            to bottom,
+            transparent 0,
+            transparent calc(var(--hour-height) - 1px),
+            #e6eaf1 calc(var(--hour-height) - 1px),
+            #e6eaf1 var(--hour-height)
+    );
+}
+
+.schedule-day.today {
+    background-color: #faf9ff;
+}
+
+.schedule-event {
+    position: absolute;
+
+    left: 5px;
+    right: 5px;
+
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+
+    padding: 6px 9px;
+    overflow: hidden;
+
+    text-align: left;
+
+    border: none;
+    border-left: 3px solid currentColor;
+    border-radius: 5px;
+
+    transition: filter 0.2s ease;
+}
+
+.schedule-event:hover {
+    filter: brightness(0.95);
+}
+
+.schedule-event strong,
+.schedule-event span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.schedule-event small {
+    font-size: 10px;
+    font-weight: 650;
+}
+
+.schedule-event strong {
+    font-size: 11px;
+    font-weight: 650;
+}
+
+.schedule-event span {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+}
+
+.schedule-event.purple {
+    background: #efebff;
+    color: #5844b2;
+}
+
+.schedule-event.green {
+    background: #e2f4ed;
+    color: #216e58;
+}
+
+.schedule-event.orange {
+    background: #fff0df;
+    color: #905923;
+}
+
+.schedule-event.blue {
+    background: #e5effe;
+    color: #305f9e;
+}
+
+.current-time-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+
+    height: 2px;
+    z-index: 5;
+
+    background: #df5966;
+    pointer-events: none;
+}
+
+.current-time-line::before {
+    content: "";
+
+    position: absolute;
+    top: -3px;
+    left: 0;
+
+    width: 8px;
+    height: 8px;
+
+    border-radius: 50%;
+    background: #df5966;
+}
+
+.no-class-label {
+    display: block;
+    padding: 20px 10px;
+
+    color: #77839a;
+    font-size: 11px;
+    text-align: center;
+}
+
+
+/* ========================================
+   CLASS DETAIL DIALOG
+======================================== */
+
+.schedule-dialog {
+    width: min(440px, calc(100% - 32px));
+    padding: 27px;
+
+    border: 1px solid var(--border);
+    border-radius: 18px;
+
+    color: var(--text);
+    background: white;
+
+    box-shadow: 0 25px 80px #0e193b40;
+}
+
+.schedule-dialog::backdrop {
+    background: #0a102080;
+    backdrop-filter: blur(5px);
+}
+
+.dialog-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 16px;
+}
+
+.schedule-dialog h2 {
+    font-size: 25px;
+    letter-spacing: -0.7px;
+}
+
+.dialog-details {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+
+    padding: 23px 0;
+    margin: 15px 0 20px;
+
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+}
+
+.dialog-details p {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.dialog-details svg {
+    color: var(--primary);
+}
+
+
+/* ========================================
+   RESPONSIVE DESIGN
+======================================== */
+
+@media (max-width: 1100px) {
+    .portal-header-inner {
+        flex-wrap: wrap;
+        padding: 15px 24px 0;
+        gap: 12px;
+    }
+
+    .portal-nav {
+        order: 3;
+        width: 100%;
+        overflow-x: auto;
+    }
+
+    .portal-nav button {
+        min-height: 47px;
+    }
+
+    .portal-user-controls {
+        margin-left: auto;
+    }
+
+    .portal-profile-text {
+        display: none;
+    }
+}
+
+@media (max-width: 750px) {
+    .landing-nav,
+    .landing-main,
+    .landing-footer {
+        padding-left: 22px;
+        padding-right: 22px;
+    }
+
+    .landing-nav {
+        min-height: 72px;
+    }
+
+    .landing-university {
+        display: none;
+    }
+
+    .landing-main {
+        padding-top: 40px;
+    }
+
+    .landing-hero {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+
+    .landing-copy h1 {
+        letter-spacing: -2.5px;
+    }
+
+    .digital-visual {
+        min-height: 300px;
+    }
+
+    .floating-module {
+        padding: 12px;
+    }
+
+    .portal-selection {
+        margin-top: 30px;
+    }
+
+    .portal-options {
+        grid-template-columns: 1fr;
+    }
+
+    .portal-header-inner {
+        padding: 12px 16px 0;
+    }
+
+    .portal-brand {
+        font-size: 20px;
+    }
+
+    .portal-brand .digital-logo {
+        width: 32px;
+        height: 32px;
+    }
+
+    .portal-user-controls {
+        gap: 8px;
+    }
+
+    .portal-profile {
+        padding-left: 8px;
+    }
+
+    .switch-portal span {
+        display: none;
+    }
+
+    .portal-nav button {
+        padding: 0 12px;
+        font-size: 12px;
+    }
+
+    .app .workspace {
+        padding: 28px 16px 40px;
+    }
+
+    .app .panel {
+        padding: 20px;
+    }
+
+    .schedule-tabs button {
+        padding: 8px 12px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .scan-line {
+        animation: none;
+    }
+
+    .portal-option {
+        transition: none;
+    }
+}
+
+@media print {
+    .portal-header {
+        display: none !important;
+    }
+
+    .app {
+        background: white;
+    }
+
+    .app .workspace,
+    .app .report-document {
+        padding: 0;
+        box-shadow: none;
+    }
+}
+/* ========================================
+   TYPOGRAPHY & VISUAL REFINEMENT
+======================================== */
+
+:root {
+    font-family: "Inter", "Segoe UI", sans-serif;
+    font-size: 16px;
+}
+
+.app {
+    --primary: #6856df;
+    --primary-light: #efedff;
+    --canvas: #f4f6fa;
+    --text: #172033;
+    --muted: #667085;
+    --border: #e2e7ef;
+    --radius: 16px;
+}
+
+.app .workspace {
+    max-width: 1380px;
+    padding-top: 38px;
+}
+
+.app .page {
+    gap: 26px;
+}
+
+.app .page-heading h1 {
+    font-size: clamp(30px, 3.5vw, 42px);
+    font-weight: 650;
+    letter-spacing: -1.6px;
+}
+
+.app .page-heading p {
+    font-size: 16px;
+    line-height: 1.7;
+}
+
+.app .panel {
+    padding: 28px;
+    border-radius: 16px;
+
+    box-shadow: 0 3px 10px rgba(25, 35, 60, 0.025);
+}
+
+.app .panel-heading h2,
+.app .panel h3 {
+    font-size: 19px;
+    font-weight: 650;
+}
+
+.app .muted {
+    font-size: 14px;
+    line-height: 1.7;
+}
+
+.app .metric {
+    font-size: 48px;
+    font-weight: 650;
+}
+
+.app .eyebrow {
+    font-size: 13px;
+    letter-spacing: 0.8px;
+}
+
+.app .summary-strip span {
+    font-size: 14px;
+}
+
+.app .summary-strip strong {
+    font-size: 22px;
+}
+
+
+/* ========================================
+   HOMEPAGE
+======================================== */
+
+.landing-copy h1 {
+    font-size: clamp(46px, 6.5vw, 88px);
+    font-weight: 650;
+    line-height: 1.06;
+}
+
+.landing-copy p {
+    max-width: 540px;
+    font-size: 18px;
+    line-height: 1.85;
+}
+
+.landing-university {
+    font-size: 14px;
+    letter-spacing: 0;
+}
+
+.landing-brand {
+    font-size: 29px;
+    letter-spacing: -1.2px;
+}
+
+.selection-heading h2 {
+    font-size: 28px;
+    font-weight: 600;
+}
+
+.portal-option {
+    padding: 30px;
+    gap: 22px;
+}
+
+.portal-option h3 {
+    font-size: 26px;
+}
+
+.portal-option p {
+    max-width: 460px;
+    font-size: 16px;
+    line-height: 1.75;
+}
+
+.portal-enter {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.floating-module strong {
+    font-size: 14px;
+}
+
+.landing-footer {
+    font-size: 13px;
+}
+
+
+/* ========================================
+   NAVIGATION
+======================================== */
+
+.portal-header-inner {
+    max-width: 1500px;
+    min-height: 82px;
+    gap: 22px;
+}
+
+.portal-brand {
+    font-size: 25px;
+}
+
+.portal-nav button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+
+    font-size: 15px;
+    font-weight: 550;
+    padding: 0 14px;
+    min-height: 82px;
+}
+
+.portal-nav button.active {
+    font-weight: 650;
+}
+
+.nav-unread-count {
+    display: grid;
+    place-items: center;
+
+    min-width: 21px;
+    height: 21px;
+    padding: 0 5px;
+
+    border-radius: 6px;
+    background: #6856df;
+    color: white;
+
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.portal-avatar {
+    width: 42px;
+    height: 42px;
+    font-size: 14px;
+}
+
+.portal-profile-text strong {
+    font-size: 14px;
+}
+
+.portal-profile-text span {
+    font-size: 13px;
+}
+
+.switch-portal {
+    padding: 10px 12px;
+    font-size: 13px;
+}
+
+.app-footer {
+    font-size: 13px;
+}
+
+
+/* ========================================
+   BUTTONS & INPUTS
+======================================== */
+
+.app .primary-button,
+.app .secondary-button,
+.app .text-button {
+    font-size: 14px;
+}
+
+.app .primary-button,
+.app .secondary-button {
+    padding: 12px 17px;
+}
+
+.app .filter {
+    font-size: 14px;
+    padding: 10px 15px;
+}
+
+.app .search-field input {
+    font-size: 14px;
+}
+
+.app .field {
+    font-size: 15px;
+}
+
+.app .field select {
+    font-size: 15px;
+}
+
+.app .success-text,
+.app .warning-text,
+.app .danger-text {
+    font-size: 14px;
+}
+
+.app .empty-state {
+    font-size: 15px;
+}
+
+
+/* ========================================
+   DASHBOARD
+======================================== */
+
+.app .focus-card {
+    min-height: 265px;
+
+    padding: 34px 38px;
+
+    background:
+            radial-gradient(
+                    ellipse at 90% 0%,
+                    rgba(108, 90, 225, 0.25),
+                    transparent 55%
+            ),
+            linear-gradient(125deg, #121a2e, #263451);
+}
+
+.app .focus-card h2 {
+    font-size: clamp(30px, 4vw, 40px);
+}
+
+.app .focus-meta span {
+    font-size: 15px;
+}
+
+.app .focus-lecturer,
+.app .focus-footer p {
+    font-size: 14px;
+}
+
+.app .check-in-button {
+    padding: 15px 22px;
+    font-size: 15px;
+}
+
+.app .warning-link {
+    font-size: 14px;
+}
+
+.app .update-row strong {
+    font-size: 16px;
+}
+
+
+/* ========================================
+   ATTENDANCE & TABLES
+======================================== */
+
+.app .data-table th {
+    font-size: 13px;
+    font-weight: 600;
+    padding: 16px 14px;
+}
+
+.app .data-table td {
+    font-size: 15px;
+    padding: 20px 14px;
+}
+
+.app .course-identity small {
+    font-size: 13px;
+}
+
+.app .course-identity strong {
+    font-size: 15px;
+}
+
+.app .course-identity span:not(.course-dot) {
+    font-size: 14px;
+}
+
+.app .rate-number {
+    font-size: 15px;
+}
+
+.app .status {
+    font-size: 13px;
+    padding: 7px 11px;
+}
+
+
+/* ========================================
+   TIMETABLE
+======================================== */
+
+.schedule-tabs button {
+    font-size: 14px;
+    padding: 10px 17px;
+}
+
+.schedule-timezone {
+    font-size: 13px;
+}
+
+.schedule-corner {
+    font-size: 12px;
+}
+
+.schedule-day-heading strong {
+    font-size: 15px;
+}
+
+.schedule-day-heading span {
+    font-size: 12px;
+}
+
+.schedule-hours > span {
+    font-size: 13px;
+}
+
+.schedule-event small {
+    font-size: 12px;
+}
+
+.schedule-event strong {
+    font-size: 13px;
+}
+
+.schedule-event span {
+    font-size: 12px;
+}
+
+.no-class-label {
+    font-size: 13px;
+}
+
+.app .calendar-legend span {
+    font-size: 14px;
+}
+
+.dialog-details p {
+    font-size: 15px;
+}
+
+.schedule-dialog h2 {
+    font-size: 27px;
+}
+
+
+/* ========================================
+   NOTIFICATION INBOX
+======================================== */
+
+.app .inbox-heading h2 {
+    font-size: 19px;
+}
+
+.app .inbox-heading span {
+    font-size: 13px;
+}
+
+.app .message-row {
+    padding: 23px;
+}
+
+.app .message-row strong {
+    font-size: 16px;
+}
+
+.app .message-row small {
+    font-size: 13px;
+}
+
+.app .message-meta {
+    font-size: 13px;
+}
+
+.app .inbox-detail h2 {
+    font-size: 28px;
+}
+
+.app .message-body {
+    font-size: 16px;
+    line-height: 1.85;
+    white-space: pre-wrap;
+}
+
+.notification-author {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.notification-author strong {
+    font-size: 15px;
+}
+
+.notification-author span {
+    color: var(--muted);
+    font-size: 14px;
+}
+
+
+/* ========================================
+   LECTURER ANNOUNCEMENTS
+======================================== */
+
+.announcement-layout {
+    display: grid;
+    grid-template-columns:
+        minmax(0, 1.15fr)
+        minmax(0, 0.85fr);
+
+    align-items: start;
+    gap: 24px;
+}
+
+.announcement-heading {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--border);
+}
+
+.announcement-heading-icon {
+    display: grid;
+    place-items: center;
+
+    width: 48px;
+    height: 48px;
+
+    border-radius: 12px;
+    background: var(--primary-light);
+    color: var(--primary);
+
+    flex-shrink: 0;
+}
+
+.announcement-heading h2 {
+    font-size: 21px;
+    font-weight: 650;
+    letter-spacing: -0.5px;
+}
+
+.announcement-heading p {
+    margin-top: 6px;
+
+    font-size: 14px;
+    color: var(--muted);
+    line-height: 1.6;
+}
+
+.announcement-form {
+    display: flex;
+    flex-direction: column;
+    gap: 23px;
+}
+
+.announcement-field {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.announcement-field > span {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.announcement-field input,
+.announcement-field select,
+.announcement-field textarea {
+    width: 100%;
+    min-width: 0;
+
+    padding: 14px 16px;
+
+    border: 1px solid var(--border);
+    border-radius: 10px;
+
+    background: #fafbfc;
+    color: var(--text);
+
+    font-family: inherit;
+    font-size: 15px;
+    line-height: 1.6;
+
+    outline: none;
+
+    transition:
+            border-color 0.2s,
+            box-shadow 0.2s;
+}
+
+.announcement-field textarea {
+    resize: vertical;
+    min-height: 170px;
+}
+
+.announcement-field input:focus,
+.announcement-field select:focus,
+.announcement-field textarea:focus {
+    border-color: var(--primary);
+
+    box-shadow:
+            0 0 0 3px rgba(104, 86, 223, 0.1);
+}
+
+.announcement-field input::placeholder,
+.announcement-field textarea::placeholder {
+    color: #7e889a;
+}
+
+.character-count {
+    align-self: flex-end;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.announcement-audience {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+
+    padding: 17px;
+
+    border: 1px solid var(--border);
+    border-radius: 10px;
+
+    background: #f7f8fb;
+    color: var(--muted);
+}
+
+.announcement-audience strong {
+    color: var(--text);
+    font-size: 14px;
+}
+
+.announcement-audience p {
+    margin-top: 5px;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.publish-button {
+    width: 100%;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 11px;
+
+    padding: 16px 20px;
+
+    border: none;
+    border-radius: 10px;
+
+    background: var(--primary);
+    color: white;
+
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.publish-button:hover {
+    background: #5443cb;
+}
+
+.publish-feedback {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+
+    padding: 14px;
+
+    border-radius: 9px;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.publish-feedback.success {
+    background: #eaf8f0;
+    color: #18795c;
+}
+
+.publish-feedback.error {
+    background: #fff0f0;
+    color: #b74646;
+}
+
+
+/* Published announcement history */
+
+.published-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.published-item {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+
+    padding: 20px 0;
+
+    border-bottom: 1px solid var(--border);
+}
+
+.published-item:first-child {
+    padding-top: 5px;
+}
+
+.published-item:last-child {
+    border-bottom: none;
+}
+
+.published-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 9px;
+
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.announcement-category {
+    display: inline-flex;
+    width: fit-content;
+
+    padding: 6px 10px;
+
+    background: var(--primary-light);
+    color: var(--primary);
+
+    border-radius: 7px;
+    font-size: 13px;
+    font-weight: 550;
+}
+
+.app .published-item h3 {
+    font-size: 17px;
+    line-height: 1.5;
+}
+
+.published-course {
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.published-message {
+    font-size: 14px;
+    line-height: 1.8;
+
+    color: #475467;
+
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.published-status {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+
+    color: #18795c;
+    font-size: 13px;
+    font-weight: 550;
+}
+
+
+/* ========================================
+   RESPONSIVE REFINEMENTS
+======================================== */
+
+@media (max-width: 1100px) {
+    .portal-nav {
+        justify-content: center;
+    }
+
+    .portal-nav button {
+        min-height: 52px;
+    }
+
+    .announcement-layout {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 750px) {
+    .app .workspace {
+        padding: 26px 16px 40px;
+    }
+
+    .app .panel {
+        padding: 20px;
+    }
+
+    .app .page-heading h1 {
+        font-size: 30px;
+    }
+
+    .app .page-heading p {
+        font-size: 15px;
+    }
+
+    .portal-nav {
+        justify-content: flex-start;
+    }
+
+    .portal-nav button {
+        font-size: 14px;
+        padding: 0 12px;
+        min-height: 48px;
+    }
+
+    .portal-brand {
+        font-size: 22px;
+    }
+
+    .landing-copy h1 {
+        font-size: 48px;
+    }
+
+    .landing-copy p {
+        font-size: 17px;
+    }
+
+    .portal-option {
+        padding: 24px;
+    }
+
+    .app .focus-card {
+        padding: 24px;
+    }
+
+    .app .metric {
+        font-size: 40px;
+    }
+
+    .floating-module strong {
+        font-size: 13px;
+    }
+
+    .schedule-tabs button {
+        font-size: 13px;
+        padding: 9px 13px;
+    }
+
+    .announcement-heading h2 {
+        font-size: 19px;
+    }
+}
