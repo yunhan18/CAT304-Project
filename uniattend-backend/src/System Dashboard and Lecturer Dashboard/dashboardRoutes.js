@@ -1,14 +1,13 @@
 import { Router } from "express";
 import { col } from "../User and System Management/firebase.js";
-import { authorize, publicSession, role, seconds } from "../Location Verification and Attendance Session Management/attendanceRules.js";
-import { csvReport } from "./csvReport.js";
+import { authorize, seconds } from "../Location Verification and Attendance Session Management/attendanceRules.js";
 import { registerNotifications } from "./notifications.js";
-import { finalizeSession } from "../Location Verification and Attendance Session Management/finalizeAttendance.js";
+import { loadCourseAttendance } from "../Location Verification and Attendance Session Management/attendanceState.js";
 
 export const dashboardRoutes = Router();
 dashboardRoutes.post("/api/notification-device", registerNotifications);
 
-async function state(u) {
+export async function loadDashboardState(u) {
   const courseQuery = u.role === "lecturer"
     ? col("courses").where("lecturer_id", "==", u.id)
     : col("courses");
@@ -34,17 +33,10 @@ async function state(u) {
     });
   }
   const courseData = await Promise.all(courses.map(async (c) => {
-    const [ss, aa] = await Promise.all([
-      col("sessions").where("course", "==", c.code).get(),
+    const [sessions, aa] = await Promise.all([
+      loadCourseAttendance(c.code, u),
       col("announcements").where("course", "==", c.code).get(),
     ]);
-    const sessions = [];
-    for (const d of ss.docs) {
-      if (u.role === "student" && !d.get("records").some((r) => r.student === u.id))
-        continue;
-      const s = await finalizeSession(d);
-      if (s) sessions.push(publicSession({ ...s, id: d.id }, u));
-    }
     return {
       sessions,
       announcements: aa.docs.map((d) => ({ ...d.data(), id: d.id })),
@@ -68,25 +60,7 @@ async function state(u) {
 }
 dashboardRoutes.get("/api/state", async (req, res, next) => {
   try {
-    res.json(await state(req.user));
-  } catch (e) {
-    next(e);
-  }
-});
-dashboardRoutes.get("/api/export", async (req, res, next) => {
-  try {
-    role(req.user, "lecturer");
-    const st = await state(req.user);
-    res
-      .type("text/csv")
-      .attachment("attendance.csv")
-      .send(
-        csvReport(
-          st.sessions.filter(
-            (s) => !req.query.course || s.course === req.query.course,
-          ),
-        ),
-      );
+    res.json(await loadDashboardState(req.user));
   } catch (e) {
     next(e);
   }

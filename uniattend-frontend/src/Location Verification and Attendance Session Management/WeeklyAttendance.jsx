@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, EllipsisVertical } from "lucide-react";
 import { campusWeekStart } from "../User and System Management/campusTime";
-import { CheckIn, submitCheckIn } from "../Location Verification and Attendance Session Management/AttendanceVerification";
+import { CheckIn, submitCheckIn } from "./AttendanceVerification";
 
 const dateLabel = new Intl.DateTimeFormat("en-MY", {
   day: "numeric", month: "short", year: "numeric", timeZone: "UTC",

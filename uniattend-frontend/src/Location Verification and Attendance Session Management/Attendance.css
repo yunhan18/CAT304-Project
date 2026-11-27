@@ -1,0 +1,202 @@
+.toolbar .schedule-class {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.attendance-report .section-heading,
+.attendance-report .actions {
+  flex-wrap: wrap;
+}
+.report-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 0 16px;
+  margin-top: 12px;
+}
+.report-caption {
+  color: #605972;
+  font-size: 0.875rem;
+}
+.report-rate {
+  display: inline-block;
+  white-space: nowrap;
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-weight: 600;
+  background: #f1eff5;
+  color: #514962;
+}
+.report-rate-below {
+  background: #fbeaea;
+  color: #922e3b;
+}
+.report-rate-met {
+  background: #e6f6ed;
+  color: #216047;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 18px;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+}
+.check input {
+  width: 17px;
+  height: 17px;
+  accent-color: #7964da;
+}
+.attendance-settings-heading {
+  flex-wrap: wrap;
+}
+.attendance-settings-heading .check {
+  margin: 0 0 0 auto;
+}
+.muted {
+  color: #9c9caf;
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: #1d173866;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  z-index: 5;
+}
+.modal {
+  background: white;
+  border-radius: 18px;
+  padding: 30px;
+  max-width: 720px;
+  width: 100%;
+  max-height: 92vh;
+  overflow: auto;
+}
+
+.attendance-week {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  text-align: center;
+}
+.attendance-week button {
+  padding: 7px 10px;
+}
+.weekly-attendance .attendance-review {
+  display: block;
+}
+.attendance-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.75em;
+}
+.attendance-status button.attendance-status-link {
+  color: #62626c;
+}
+.attendance-status button.session-actions {
+  min-width: 28px;
+  min-height: 32px;
+  color: #62626c;
+}
+.session-actions-list {
+  position: fixed;
+  z-index: 20;
+  width: 120px;
+  display: grid;
+  justify-items: start;
+  padding: 0 10px;
+  border: 1px solid #dedfeb;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 6px 20px #30275026;
+}
+.session-actions-list button.session-remove {
+  color: #a12e3c;
+}
+.attendance-entry {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.weekly-attendance-summary {
+  margin-top: 14px;
+  color: #62626c;
+  font-size: 0.875rem;
+}
+.weekly-attendance-summary p {
+  margin: 4px 0;
+  color: inherit;
+}
+.overall-attendance {
+  margin-top: 12px;
+}
+
+.record-form {
+  display: flex;
+  gap: 8px;
+  min-width: 350px;
+}
+.record-form select {
+  max-width: 110px;
+}
+.qr-panel {
+  margin-top: 25px;
+  background: #f7f5ff;
+  border-radius: 12px;
+  text-align: center;
+  padding: 25px;
+}
+.attendance-password {
+  display: block;
+  font-family: monospace;
+  font-size: clamp(1.75rem, 6vw, 3rem);
+  letter-spacing: 0.15em;
+  overflow-wrap: anywhere;
+}
+.qr-panel img {
+  max-width: 100%;
+  width: 260px;
+}
+.camera {
+  width: 100%;
+  max-width: 500px;
+  background: #222;
+  border-radius: 12px;
+}
+.stack {
+  display: grid;
+  gap: 12px;
+  max-width: 500px;
+}
+
+@media (max-width: 700px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .toolbar:has(.schedule-class) {
+    flex-wrap: wrap;
+  }
+  .toolbar:has(.schedule-class) .field {
+    min-width: min(100%, 150px);
+  }
+  .record-form {
+    flex-wrap: wrap;
+  }
+  .modal {
+    padding: 22px;
+  }
+}

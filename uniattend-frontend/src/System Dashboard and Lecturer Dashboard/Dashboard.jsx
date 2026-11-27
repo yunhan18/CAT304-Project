@@ -15,13 +15,13 @@ import {
 } from "lucide-react";
 import "./Connected.css";
 import { Badge, Field } from "../User and System Management/FormElements";
-import { PasswordPanel, QRPanel } from "../Location Verification and Attendance Session Management/AttendanceVerification";
-import { RecordRow, SessionForm } from "../Location Verification and Attendance Session Management/SessionManagement";
+import { SessionForm } from "../Location Verification and Attendance Session Management/SessionManagement";
 import { api } from "../User and System Management/api";
 import { campusDate, when } from "../User and System Management/campusTime";
 import Timetable from "./Timetable";
-import WeeklyAttendance from "./WeeklyAttendance";
-import AttendanceReport from "./AttendanceReport";
+import AttendancePage from "../Location Verification and Attendance Session Management/AttendancePage";
+import { useAttendanceDeadline } from "../Location Verification and Attendance Session Management/useAttendanceDeadline";
+import AttendanceReport from "../Location Verification and Attendance Session Management/AttendanceReport";
 import { enableNotifications, listenForNotifications, notificationsAvailable } from "./notifications";
 import { AccountView, SignInView } from "../User and System Management/AccountViews";
 
@@ -39,17 +39,6 @@ export default function Dashboard() {
     [announcement, setAnnouncement] = useState(null);
   const inFlight = useRef(false);
   const sessionVersion = useRef(0);
-  const lecturerDetails = useRef(null);
-  const lecturerRoster = useRef(null);
-  const reviewRequested = useRef(false);
-  useEffect(() => {
-    if (reviewRequested.current && lecturerRoster.current) {
-      reviewRequested.current = false;
-      lecturerRoster.current.focus();
-      return;
-    }
-    lecturerDetails.current?.scrollIntoView({ block: "nearest" });
-  }, [page, selected]);
   async function refresh() {
     const version = sessionVersion.current;
     try {
@@ -88,20 +77,7 @@ export default function Dashboard() {
     );
     return () => clearInterval(t);
   }, []);
-  useEffect(() => {
-    if (!data) return;
-    const nextClose = data.sessions.reduce((nearest, session) => {
-      const closes = Date.parse(`${session.date}T${session.closes}:00+08:00`) / 1000;
-      return !session.attendanceClosed && closes > data.serverTime
-        ? Math.min(nearest, closes)
-        : nearest;
-    }, Infinity);
-    const delay = Math.ceil((nextClose - data.serverTime) * 1000);
-    // The regular poll will reschedule deadlines farther away.
-    if (delay > 15000 || !Number.isFinite(delay)) return;
-    const timer = setTimeout(() => refresh().catch(() => {}), delay);
-    return () => clearTimeout(timer);
-  }, [data]);
+  useAttendanceDeadline(data, refresh);
   const studentId = data?.user.role === "student" ? data.user.id : null;
   useEffect(() => {
     if (!studentId || !notificationsAvailable) return;
@@ -130,26 +106,13 @@ export default function Dashboard() {
     setCourse(code);
     navigate("Attendance");
   };
-  function reviewSession(id) {
-    if (selected === id) {
-      lecturerRoster.current?.focus();
-      return;
-    }
-    reviewRequested.current = true;
-    setSelected(id);
-  }
-  function removeSession(session) {
-    if (!window.confirm(`Remove the ${session.course} class on ${session.date} at ${session.start} and all its attendance records? This cannot be undone.`)) return;
-    run(async () => {
-      await api("remove-session", { id: session.id });
-      sessionVersion.current += 1;
-      setSelected((id) => id === session.id ? null : id);
-      setData((current) => current && ({
-        ...current,
-        sessions: current.sessions.filter((item) => item.id !== session.id),
-      }));
-      await refresh();
-    });
+  function forgetSession(sessionId) {
+    sessionVersion.current += 1;
+    setSelected((id) => id === sessionId ? null : id);
+    setData((current) => current && ({
+      ...current,
+      sessions: current.sessions.filter((item) => item.id !== sessionId),
+    }));
   }
   const banner = notice && (
     <div role="alert" className="notice">
@@ -393,103 +356,12 @@ export default function Dashboard() {
           />
         )}
         {page === "Attendance" && (
-          <WeeklyAttendance courses={courses} sessions={sessions} selected={chosen}
-            course={course}
-            onSelect={setSelected} lecturer={teacher}
-            onEdit={(id) => setEdit(sessions.find((s) => s.id === id))}
-            onReview={reviewSession} onRemove={removeSession}
-            run={run} refresh={refresh} busy={busy} />
-        )}
-        {teacher && page === "Attendance" && chosen && (
-          <div id="lecturer-attendance-details" ref={lecturerDetails}>
-            <button className="plain" onClick={() => setSelected(null)}>
-              Close class details
-            </button>
-            <section className="panel">
-              <div className="section-heading">
-                <div>
-                  <Badge>{chosen.course}</Badge>
-                  <h2>{when(chosen)}</h2>
-                  <p>
-                    {chosen.room} · Attendance window: {chosen.opens}–
-                    {chosen.closes}
-                  </p>
-                </div>
-                <Badge>
-                  {chosen.active
-                    ? "Open"
-                    : chosen.enabled && !chosen.attendanceClosed
-                      ? "Scheduled"
-                      : "Closed"}
-                </Badge>
-              </div>
-              <div className="chips">
-                <Badge>{chosen.qr ? "QR required" : "QR off"}</Badge>
-                <Badge>
-                  {chosen.gps ? "Location required" : "Location off"}
-                </Badge>
-                <Badge>
-                  {chosen.pw ? "Password required" : "Password off"}
-                </Badge>
-              </div>
-              {Date.now() < Date.parse(`${chosen.date}T${chosen.closes}:00+08:00`) && (
-                <div className="actions">
-                  <button
-                    onClick={() =>
-                      run(
-                        async () => {
-                          await api("toggle", {
-                            id: chosen.id,
-                            enabled: !chosen.enabled,
-                          });
-                          await refresh();
-                        },
-                      )
-                    }
-                  >
-                    {chosen.enabled
-                      ? "Close attendance"
-                      : "Enable attendance"}
-                  </button>
-                </div>
-              )}
-              {!edit && !!chosen.qr && chosen.active && (
-                <QRPanel
-                  key={chosen.id + chosen.enabled}
-                  session={chosen}
-                  run={run}
-                />
-              )}
-              {!edit && !!chosen.pw && chosen.active && (
-                <PasswordPanel key={chosen.id} session={chosen} />
-              )}
-            </section>
-              <section className="panel">
-                <h2 ref={lecturerRoster} tabIndex={-1}>Student roster & manual reviews</h2>
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Student</th>
-                        <th>Attendance / request</th>
-                        <th>Review or correct</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {chosen.records.map((r) => (
-                        <RecordRow
-                          key={JSON.stringify([chosen.id, r.student])}
-                          r={r}
-                          s={chosen}
-                          run={run}
-                          refresh={refresh}
-                        />
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-          </div>
+          <AttendancePage
+            courses={courses} course={course} sessions={sessions} chosen={chosen}
+            lecturer={teacher} selected={selected} setSelected={setSelected}
+            edit={edit} onEdit={setEdit} onRemoved={forgetSession}
+            run={run} refresh={refresh} busy={busy}
+          />
         )}
         {page === "Announcements" && (
           <>

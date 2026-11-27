@@ -2,11 +2,13 @@ import express from "express";
 import { configureAccess } from "./User and System Management/access.js";
 import { dashboardRoutes } from "./System Dashboard and Lecturer Dashboard/dashboardRoutes.js";
 import { attendanceRoutes } from "./Location Verification and Attendance Session Management/attendanceRoutes.js";
+import { reportRoutes } from "./Location Verification and Attendance Session Management/reportRoutes.js";
 import { ApiError } from "./Location Verification and Attendance Session Management/attendanceRules.js";
 
 export const app = express();
 configureAccess(app);
 app.use(dashboardRoutes);
+app.use(reportRoutes);
 app.use(attendanceRoutes);
 
 app.use((req, res) => res.status(404).json({ error: "Endpoint not found" }));
