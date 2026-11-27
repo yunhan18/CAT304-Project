@@ -1,5 +1,19 @@
 # Run UniAttend locally
 
+## Code folders
+
+Open `src` inside either `uniattend-frontend` or `uniattend-backend`. Both use the same three feature folders.
+
+| Feature folder | Frontend | Backend |
+| --- | --- | --- |
+| User and System Management | Sign-in, account settings, Firebase Auth, and API client | Firebase Admin setup and API access checks |
+| System Dashboard and Lecturer Dashboard | Student and lecturer dashboards, timetable, announcements, and reports | Dashboard data and CSV export |
+| Location Verification and Attendance Session Management | Session setup, GPS capture, QR scanning, password check-in, and manual review | Session transactions, attendance rules, and GPS, QR, and password validation |
+
+The frontend `src` contains the three feature folders and `main.jsx`. Shared UI components, campus time helpers, and base styles live in User and System Management. Dashboard styles live with the dashboard. The backend starts through `src/server.js` locally or `src/functions.js` on Firebase.
+
+## Local startup
+
 1. Install Node.js 22+ and Java 21+.
 2. Open PowerShell in the project root (`CAT304-Project`). To override the local defaults, copy `.env.example` to `.env`:
    ```powershell

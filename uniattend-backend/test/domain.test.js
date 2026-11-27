@@ -9,7 +9,7 @@ import {
   stamp,
   verifyGps,
   verifyQr,
-} from "../src/domain.js";
+} from "../src/Location Verification and Attendance Session Management/attendanceRules.js";
 
 const session = {
   date: "2026-11-26",

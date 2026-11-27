@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, MapPin, X } from "lucide-react";
-import { Badge } from "../../components/FormElements";
-import { when } from "../../utils/campusTime";
+import { Badge } from "../User and System Management/FormElements";
+import { when } from "../User and System Management/campusTime";
 import "./Timetable.css";
 
 const accents = ["purple", "green", "orange", "blue"];

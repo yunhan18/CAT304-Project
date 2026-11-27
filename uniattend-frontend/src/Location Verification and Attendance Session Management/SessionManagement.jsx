@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Badge, Field } from "../../components/FormElements";
-import { api } from "../../services/api";
-import { campusDate } from "../../utils/campusTime";
-import { gps } from "../../utils/location";
+import { Badge, Field } from "../User and System Management/FormElements";
+import { api } from "../User and System Management/api";
+import { campusDate } from "../User and System Management/campusTime";
+import { gps } from "./location";
 
 export function SessionForm({
   courses, existing, onClose, feedback, busy, run, refresh,

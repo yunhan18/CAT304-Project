@@ -12,8 +12,8 @@ assert.match(FIREBASE_AUTH_EMULATOR_HOST ?? "", loopbackHost);
 assert.match(FIRESTORE_EMULATOR_HOST ?? "", loopbackHost);
 
 const { app } = await import("../src/api.js");
-const { col } = await import("../src/firebase.js");
-const { hashPassword, rotateSecret } = await import("../src/domain.js");
+const { col } = await import("../src/User and System Management/firebase.js");
+const { hashPassword, rotateSecret } = await import("../src/Location Verification and Attendance Session Management/attendanceRules.js");
 
 test("dashboards and attendance read and write Firestore", { timeout: 90000 }, async () => {
   execFileSync(process.execPath, [

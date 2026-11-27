@@ -1,4 +1,4 @@
-import { auth, col, projectId } from "../src/firebase.js";
+import { auth, col, projectId } from "../src/User and System Management/firebase.js";
 try {
   await auth.listUsers(1);
   const users = await col("users").limit(1).get();

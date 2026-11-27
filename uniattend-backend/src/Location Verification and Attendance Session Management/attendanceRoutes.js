@@ -1,0 +1,177 @@
+import { Router } from "express";
+import { createHash } from "node:crypto";
+import { db, col } from "../User and System Management/firebase.js";
+import {
+  requireValue, seconds, id, validId, text, stamp, authorize, role,
+  rotateSecret, makeQr, validateSession, applyAttendance,
+} from "./attendanceRules.js";
+
+export const attendanceRoutes = Router();
+
+// Persistent per-user limit, committed before validation so rejected attempts count.
+async function attempt(uid, sid) {
+  const key = createHash("sha256")
+    .update(uid + ":" + sid)
+    .digest("hex");
+  const ref = col("attempts").doc(key);
+  await db.runTransaction(async (tx) => {
+    const d = await tx.get(ref),
+      a = d.data(),
+      now = seconds();
+    if (a && a.expires > now)
+      requireValue(
+        a.count < 20,
+        "Too many attempts. Try again in five minutes.",
+        429,
+      );
+    tx.set(ref, {
+      count: a && a.expires > now ? a.count + 1 : 1,
+      expires: a && a.expires > now ? a.expires : now + 300,
+    });
+  });
+}
+attendanceRoutes.post("/api/:action", async (req, res, next) => {
+  try {
+    const action = req.params.action;
+    const data = req.body;
+    requireValue(
+      data && typeof data === "object" && !Array.isArray(data),
+      "Invalid request",
+    );
+    requireValue(
+      [
+        "session",
+        "toggle",
+        "qr",
+        "checkin",
+        "review",
+        "record",
+        "announcement",
+        "read",
+      ].includes(action),
+      "Endpoint not found",
+      404,
+    );
+    if (action === "checkin") await attempt(req.uid, validId(data.id));
+    const result = await db.runTransaction(async (tx) => {
+      // Profiles and course authorization are reread in the same transaction as writes.
+      const ud = await tx.get(col("users").doc(req.uid));
+      requireValue(ud.exists, "Profile not found", 403);
+      const u = { ...ud.data(), id: ud.id };
+      let courseCode,
+        old,
+        s,
+        ref,
+        course,
+        output = { ok: true },
+        write = null;
+      if (action === "session" || action === "announcement") {
+        role(u, "lecturer");
+        courseCode = validId(data.course);
+        if (data.id) {
+          ref = col(action === "session" ? "sessions" : "announcements").doc(
+            validId(data.id),
+          );
+          const d = await tx.get(ref);
+          requireValue(d.exists, "Item not found", 404);
+          old = { ...d.data(), id: d.id };
+          requireValue(
+            old.course === courseCode,
+            "Course cannot change on an existing item",
+          );
+        }
+      } else if (action === "read") {
+        ref = col("announcements").doc(validId(data.id));
+        const d = await tx.get(ref);
+        requireValue(d.exists, "Announcement not found", 404);
+        old = { ...d.data(), id: d.id };
+        courseCode = old.course;
+      } else {
+        ref = col("sessions").doc(validId(data.id));
+        const d = await tx.get(ref);
+        requireValue(d.exists, "Session not found", 404);
+        s = { ...d.data(), id: d.id };
+        courseCode = s.course;
+      }
+      const cd = await tx.get(col("courses").doc(courseCode));
+      course = cd.exists ? { ...cd.data(), code: cd.id } : null;
+      authorize(u, course);
+      if (action === "session") {
+        // Serialize scheduling across courses; concurrent creates cannot bypass conflict checks.
+        const lock = col("locks").doc("schedule");
+        await tx.get(lock);
+        const daySessions = await tx.get(
+          col("sessions").where("date", "==", String(data.date)),
+        );
+        const updated = validateSession(
+          data,
+          old,
+          course,
+          daySessions.docs.map((d) => ({ ...d.data(), id: d.id })),
+        );
+        write = () => {
+          tx.set(col("sessions").doc(updated.id), updated);
+          tx.set(lock, { updated: seconds(), nonce: id() });
+        };
+      } else if (action === "announcement") {
+        const title = text(data.title, 1, 150, "Title"),
+          body = text(data.body, 1, 5000, "Message");
+        requireValue(
+          ["Announcement", "Reminder"].includes(data.category),
+          "Invalid category",
+        );
+        const aid = old?.id || id();
+        write = () =>
+          tx.set(col("announcements").doc(aid), {
+            id: aid,
+            course: courseCode,
+            title,
+            body,
+            category: data.category,
+            created: seconds(),
+            version: id(),
+          });
+      } else if (action === "read") {
+        const rid = createHash("sha256")
+          .update(u.id + ":" + old.id)
+          .digest("hex");
+        write = () =>
+          tx.set(col("reads").doc(rid), {
+            student: u.id,
+            announcement: old.id,
+            version: old.version,
+          });
+      } else if (action === "qr") {
+        role(u, "lecturer");
+        output = makeQr(s);
+      } else if (action === "toggle") {
+        role(u, "lecturer");
+        requireValue(seconds() < stamp(s.date, s.end), "Session has ended");
+        const enabled = data.enabled ?? !s.enabled;
+        requireValue(typeof enabled === "boolean", "Invalid attendance setting");
+        if (s.enabled !== enabled) {
+          s.enabled = enabled;
+          s.qr_secret = rotateSecret();
+          write = () => tx.set(ref, s);
+        }
+      } else {
+        applyAttendance(s, u, action, data);
+        write = () => tx.set(ref, s);
+      }
+      // No reads occur after this point (Firestore transaction requirement).
+      if (write) {
+        write();
+        tx.set(col("audit").doc(), {
+          actor: u.id,
+          action,
+          target: data.id || courseCode,
+          created: seconds(),
+        });
+      }
+      return output;
+    });
+    res.json(result);
+  } catch (e) {
+    next(e);
+  }
+});

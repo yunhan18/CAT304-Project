@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { auth, db, col, projectId } from "../src/firebase.js";
-import { rotateSecret } from "../src/domain.js";
+import { auth, db, col, projectId } from "../src/User and System Management/firebase.js";
+import { rotateSecret } from "../src/Location Verification and Attendance Session Management/attendanceRules.js";
 const demo = JSON.parse(
   await readFile(new URL("./seed.json", import.meta.url), "utf8"),
 );

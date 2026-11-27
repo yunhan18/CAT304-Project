@@ -17,4 +17,4 @@ npm run start --workspace=uniattend-backend
 npm test --workspace=uniattend-backend
 ```
 
-`src/functions.js` exports the optional deployed API; `src/server.js` starts the local API. `src/domain.js` contains tested validation, QR, GPS and attendance rules. `src/api.js` applies authorization and Firestore transactions. `src/firebase.js` initializes the Admin SDK. `scripts/check.js` confirms live credentials without modifying data.
+`src/server.js` starts the local API. `src/functions.js` exports the deployed API. Both use `src/api.js` to assemble middleware and routes from the three feature folders under `src`. The root README maps the folders to their responsibilities. `scripts/check.js` verifies live credentials with a read-only check.

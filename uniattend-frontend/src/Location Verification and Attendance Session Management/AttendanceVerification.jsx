@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { MapPin, ScanLine } from "lucide-react";
 import QRCode from "qrcode";
 import jsQR from "jsqr";
-import { Badge, Field } from "../../components/FormElements";
-import { api } from "../../services/api";
-import { gps } from "../../utils/location";
+import { Badge, Field } from "../User and System Management/FormElements";
+import { api } from "../User and System Management/api";
+import { gps } from "./location";
 
 function Scanner({ onScan, onError }) {
   const video = useRef(),
