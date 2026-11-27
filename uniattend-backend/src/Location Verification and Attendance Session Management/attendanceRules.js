@@ -139,14 +139,15 @@ export function verifyGps(s, g, now = seconds()) {
   return distance;
 }
 export function publicSession(s, u, now = seconds()) {
-  const { qr_secret, password_hash, ...safe } = s;
+  const { qr_secret, password_hash, attendance_due, ...safe } = s;
   safe.active = active(s, now);
   safe.ended = now >= stamp(s.date, s.end);
+  safe.attendanceClosed = now >= stamp(s.date, s.closes);
   safe.records = s.records
     .filter((r) => u.role === "lecturer" || r.student === u.id)
     .map((r) => ({
       ...r,
-      status: r.status === "Not marked" && safe.ended ? "Absent" : r.status,
+      status: r.status === "Not marked" && safe.attendanceClosed ? "Absent" : r.status,
     }));
   return safe;
 }
@@ -179,9 +180,11 @@ export function validateSession(data, old, c, otherSessions, now = seconds()) {
     ),
     "Invalid time",
   );
+  requireValue(start < end, "Class end time must be after the class start time.");
+  requireValue(stamp(date, end) > now, "This class end time has already passed in Malaysia time. Choose a later time or date.");
   requireValue(
-    start <= opens && opens < closes && closes <= end && stamp(date, end) > now,
-    "Attendance window must be within a current or future class",
+    start <= opens && opens < closes && closes <= end,
+    "Attendance must open and close within the class hours, and close after it opens.",
   );
   requireValue(!data.face, "Facial verification is not implemented");
   for (const k of ["enabled", "qr", "gps", "pw"])
@@ -246,6 +249,7 @@ export function validateSession(data, old, c, otherSessions, now = seconds()) {
     end,
     opens,
     closes,
+    attendance_due: stamp(date, closes),
     room: text(data.room, 1, 150, "Room"),
     enabled: !!data.enabled,
     qr: !!data.qr,

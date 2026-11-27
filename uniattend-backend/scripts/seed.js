@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { auth, db, col, projectId } from "../src/User and System Management/firebase.js";
-import { rotateSecret } from "../src/Location Verification and Attendance Session Management/attendanceRules.js";
+import { rotateSecret, stamp } from "../src/Location Verification and Attendance Session Management/attendanceRules.js";
 const demo = JSON.parse(
   await readFile(new URL("./seed.json", import.meta.url), "utf8"),
 );
@@ -132,6 +132,7 @@ try {
           room: slot.location,
           opens: slot.start,
           closes: slot.end,
+          attendance_due: stamp(date, slot.end),
           enabled: false,
           qr: false,
           gps: false,

@@ -1,8 +1,0 @@
-rules_version = '2';
-service cloud.firestore {
- match /databases/{database}/documents {
-  // Backend Admin SDK enforces roles, enrolment, time, password, QR and GPS.
-  // No client can directly write attendance, change a role or read QR secrets.
-  match /{document=**} { allow read, write: if false; }
- }
-}

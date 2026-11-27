@@ -93,7 +93,7 @@ export default function Dashboard() {
       (s) => !course || s.course === course,
     ),
     chosen = data?.sessions.find((s) => s.id === selected);
-  const complete = sessions.filter((s) => s.ended),
+  const complete = sessions.filter((s) => s.attendanceClosed ?? s.ended),
     records = complete.flatMap((s) => s.records),
     present = records.filter((r) => r.status === "Present").length,
     absent = records.filter((r) => r.status === "Absent").length,
@@ -669,9 +669,9 @@ export default function Dashboard() {
             <section className="panel">
               <h2>Attendance summary</h2>
               <p>
-                Rates use ended classes: present ÷ (present + absent). Pending
-                reviews and excused records are excluded. Unmarked records
-                become absent after class ends.
+                Rates use closed attendance windows: present ÷ (present + absent).
+                Pending reviews and excused records are excluded. Unmarked records
+                become absent when the attendance window ends.
               </p>
               <div className="actions">
                 <button
@@ -740,6 +740,14 @@ export default function Dashboard() {
           courses={courses}
           existing={edit.id ? edit : null}
           onClose={() => setEdit(null)}
+          onSaved={(id) => {
+            if (!edit.id) {
+              setCourse("");
+              setPage("Attendance");
+              setSelected(id);
+            }
+            setEdit(null);
+          }}
           feedback={banner}
           busy={busy}
           run={run}

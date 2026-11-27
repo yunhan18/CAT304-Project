@@ -1,24 +1,37 @@
 import { useState } from "react";
 import { Badge, Field } from "../User and System Management/FormElements";
 import { api } from "../User and System Management/api";
-import { campusDate } from "../User and System Management/campusTime";
 import { gps } from "./location";
 
+function defaultSchedule() {
+  const quarterHour = 15 * 60 * 1000;
+  // Represent Malaysia wall time as UTC so the defaults work in any browser timezone.
+  const campusNow = Math.floor((Date.now() + 8 * 3600000) / quarterHour) * quarterHour;
+  const current = new Date(campusNow);
+  const startAt = current.getUTCHours() === 23
+    ? Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), current.getUTCDate() + 1, 9)
+    : campusNow;
+  const time = (offset) => new Date(startAt + offset * 60000).toISOString().slice(11, 16);
+  return {
+    date: new Date(startAt).toISOString().slice(0, 10),
+    start: time(0),
+    end: time(60),
+    opens: time(0),
+    closes: time(15),
+  };
+}
+
 export function SessionForm({
-  courses, existing, onClose, feedback, busy, run, refresh,
+  courses, existing, onClose, onSaved, feedback, busy, run, refresh,
 }) {
-  const [v, setV] = useState(
+  const [v, setV] = useState(() =>
     existing
       ? { ...existing, regeneratePassword: false }
       : {
           course: courses[0]?.code,
-          date: campusDate(),
-          start: "09:00",
-          end: "10:00",
-          opens: "09:00",
-          closes: "09:15",
+          ...defaultSchedule(),
           room: "",
-          enabled: false,
+          enabled: true,
           qr: false,
           gps: false,
           pw: false,
@@ -29,6 +42,16 @@ export function SessionForm({
         },
   );
   const set = (key, value) => setV((p) => ({ ...p, [key]: value }));
+  function setTime(key, value) {
+    setV((previous) => {
+      const next = { ...previous, [key]: value };
+      if ((key === "start" || key === "end") && next.start && next.start < next.end) {
+        if (next.opens < next.start || next.opens >= next.end) next.opens = next.start;
+        if (next.closes > next.end || next.closes <= next.opens) next.closes = next.end;
+      }
+      return next;
+    });
+  }
   return (
     <div className="modal-backdrop">
       <section
@@ -47,21 +70,21 @@ export function SessionForm({
         </div>
         {feedback}
         <p>
-          All class times use Malaysia time (UTC+8). All enabled checks are
-          required together.
+          Use Malaysia time (UTC+8). Set the attendance open and close times within the class hours.
+          All enabled checks are required together.
         </p>
         <form
           onSubmit={(e) => {
             e.preventDefault();
             run(async () => {
               const saved = await api("session", v);
-              onClose();
               const refreshFailed = await refresh().then(() => false, () => true);
+              onSaved(saved.id);
               return { ...saved, refreshFailed };
             }, (saved) => {
               const message = saved.password
                 ? `Class saved. Session password: ${saved.password}`
-                : "Class saved.";
+                : existing ? "Class saved." : "Class and attendance session added.";
               return saved.refreshFailed ? message + " Refresh to reload your classes." : message;
             });
           }}
@@ -96,7 +119,7 @@ export function SessionForm({
                   type="time"
                   required
                   value={v[k]}
-                  onChange={(e) => set(k, e.target.value)}
+                  onChange={(e) => setTime(k, e.target.value)}
                 />
               </Field>
             ))}

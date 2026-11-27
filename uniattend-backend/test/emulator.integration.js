@@ -14,6 +14,7 @@ assert.match(FIRESTORE_EMULATOR_HOST ?? "", loopbackHost);
 const { app } = await import("../src/api.js");
 const { col } = await import("../src/User and System Management/firebase.js");
 const { hashPassword, rotateSecret, verifyPassword } = await import("../src/Location Verification and Attendance Session Management/attendanceRules.js");
+const { finalizeSession } = await import("../src/Location Verification and Attendance Session Management/finalizeAttendance.js");
 
 test("dashboards and attendance read and write Firestore", { timeout: 90000 }, async () => {
   execFileSync(process.execPath, [
@@ -89,13 +90,17 @@ test("dashboards and attendance read and write Firestore", { timeout: 90000 }, a
       const schedule = {
         course, date: new Date(Date.now() + 31 * 86400000).toISOString().slice(0, 10),
         start: "14:00", end: "15:00", opens: "14:00", closes: "14:30",
-        room: "Generated password test", enabled: false, qr: false, gps: false, pw: true,
+        room: "Generated password test", enabled: true, qr: false, gps: false, pw: true,
       };
       const created = await request("lecturer", "session", schedule);
       const generatedRef = col("sessions").doc(created.id);
       fixtures.push(generatedRef);
       assert.match(created.password, /^[A-Z2-9]{6}$/);
       const storedSession = (await generatedRef.get()).data();
+      assert.equal(storedSession.enabled, true);
+      const scheduled = (await request("student", "state")).sessions.find((s) => s.id === created.id);
+      assert.equal(scheduled.active, false);
+      assert.equal(scheduled.records[0].status, "Not marked");
       assert.equal(storedSession.password, undefined);
       assert.ok(verifyPassword(created.password, storedSession.password_hash));
       const unchanged = await request("lecturer", "session", { ...schedule, id: created.id });
@@ -104,6 +109,20 @@ test("dashboards and attendance read and write Firestore", { timeout: 90000 }, a
       const rotated = await request("lecturer", "session", { ...schedule, id: created.id, regeneratePassword: true });
       assert.match(rotated.password, /^[A-Z2-9]{6}$/);
       assert.ok(verifyPassword(rotated.password, (await generatedRef.get()).data().password_hash));
+      const closingTime = storedSession.attendance_due;
+      await generatedRef.update({
+        records: storedSession.records.map((record) =>
+          record.student === student.id ? record : { ...record, status: "Present" },
+        ),
+      });
+      await finalizeSession(await generatedRef.get(), closingTime - 1);
+      assert.equal((await generatedRef.get()).data().records.find((r) => r.student === student.id).status, "Not marked");
+      await finalizeSession(await generatedRef.get(), closingTime);
+      const finalized = (await generatedRef.get()).data();
+      assert.equal(finalized.attendance_due, undefined);
+      assert.equal(finalized.records.find((r) => r.student === student.id).status, "Absent");
+      assert.ok(finalized.records.filter((r) => r.student !== student.id).every((r) => r.status === "Present"));
+      assert.match(await request("student", "export?course=" + course), /"Absent"/);
       await request("student", "notification-device", { token: "emulator-device" }, 503);
 
       for (const [ref, qr] of [[passwordRef, false], [qrRef, true]]) {

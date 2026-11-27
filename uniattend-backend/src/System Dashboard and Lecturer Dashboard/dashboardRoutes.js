@@ -3,6 +3,7 @@ import { col } from "../User and System Management/firebase.js";
 import { authorize, publicSession, seconds } from "../Location Verification and Attendance Session Management/attendanceRules.js";
 import { csvReport } from "./csvReport.js";
 import { registerNotifications } from "./notifications.js";
+import { finalizeSession } from "../Location Verification and Attendance Session Management/finalizeAttendance.js";
 
 export const dashboardRoutes = Router();
 dashboardRoutes.post("/api/notification-device", registerNotifications);
@@ -32,10 +33,10 @@ async function state(u) {
       col("announcements").where("course", "==", c.code).get(),
     ]);
     for (const d of ss.docs) {
-      const s = { ...d.data(), id: d.id };
-      if (u.role === "student" && !s.records.some((r) => r.student === u.id))
+      if (u.role === "student" && !d.data().records.some((r) => r.student === u.id))
         continue;
-      sessions.push(publicSession(s, u));
+      const s = await finalizeSession(d);
+      if (s) sessions.push(publicSession({ ...s, id: d.id }, u));
     }
     for (const d of aa.docs)
       announcements.push({ ...d.data(), id: d.id, is_read: false });

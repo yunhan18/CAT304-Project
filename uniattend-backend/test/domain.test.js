@@ -40,7 +40,14 @@ test("student session responses expose only their own record and omit secrets", 
   const visible = publicSession(
     session,
     { id: "ST007", role: "student" },
-    stamp(session.date, "11:00"),
+    stamp(session.date, "10:45"),
+  );
+  assert.equal(visible.ended, false);
+  assert.equal(visible.attendanceClosed, true);
+  assert.equal(
+    publicSession(session, { id: "ST007", role: "student" }, stamp(session.date, "10:44"))
+      .records[0].status,
+    "Not marked",
   );
   assert.deepEqual(visible.records, [{ student: "ST007", status: "Absent" }]);
   assert.equal("qr_secret" in visible, false);
