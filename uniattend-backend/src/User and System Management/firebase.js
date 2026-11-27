@@ -27,6 +27,7 @@ export const collections = {
   courses: "uniattendCourses",
   sessions: "uniattendSessions",
   announcements: "uniattendAnnouncements",
+  notificationDevices: "uniattendNotificationDevices",
   reads: "uniattendReads",
   attempts: "uniattendAttempts",
   audit: "uniattendAudit",

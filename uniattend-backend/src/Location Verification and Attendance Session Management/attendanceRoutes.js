@@ -1,12 +1,14 @@
 import { Router } from "express";
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { db, col } from "../User and System Management/firebase.js";
+import { notifyStudents } from "../System Dashboard and Lecturer Dashboard/notifications.js";
 import {
   requireValue, seconds, id, validId, text, stamp, authorize, role,
   rotateSecret, makeQr, validateSession, applyAttendance,
 } from "./attendanceRules.js";
 
 export const attendanceRoutes = Router();
+const passwordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 // Persistent per-user limit, committed before validation so rejected attempts count.
 async function attempt(uid, sid) {
@@ -64,6 +66,7 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
         ref,
         course,
         output = { ok: true },
+        recipients = [],
         write = null;
       if (action === "session" || action === "announcement") {
         role(u, "lecturer");
@@ -103,12 +106,17 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
         const daySessions = await tx.get(
           col("sessions").where("date", "==", String(data.date)),
         );
+        const password = data.pw && !data.password &&
+          (data.regeneratePassword === true || !old?.pw || !old?.password_hash)
+          ? Array.from({ length: 6 }, () => passwordAlphabet[randomInt(passwordAlphabet.length)]).join("")
+          : undefined;
         const updated = validateSession(
-          data,
+          password ? { ...data, password } : data,
           old,
           course,
           daySessions.docs.map((d) => ({ ...d.data(), id: d.id })),
         );
+        output = { ok: true, id: updated.id, ...(password && { password }) };
         write = () => {
           tx.set(col("sessions").doc(updated.id), updated);
           tx.set(lock, { updated: seconds(), nonce: id() });
@@ -121,6 +129,7 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
           "Invalid category",
         );
         const aid = old?.id || id();
+        recipients = course.students.map((student) => student.student);
         write = () =>
           tx.set(col("announcements").doc(aid), {
             id: aid,
@@ -168,9 +177,16 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
           created: seconds(),
         });
       }
-      return output;
+      return { output, recipients };
     });
-    res.json(result);
+    if (result.recipients.length) {
+      try {
+        await notifyStudents(result.recipients);
+      } catch (error) {
+        console.warn("UniAttend could not deliver a push notification:", error.code || error.name);
+      }
+    }
+    res.json(result.output);
   } catch (e) {
     next(e);
   }

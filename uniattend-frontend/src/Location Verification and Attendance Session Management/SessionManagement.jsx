@@ -9,7 +9,7 @@ export function SessionForm({
 }) {
   const [v, setV] = useState(
     existing
-      ? { ...existing, password: "" }
+      ? { ...existing, regeneratePassword: false }
       : {
           course: courses[0]?.code,
           date: campusDate(),
@@ -25,7 +25,7 @@ export function SessionForm({
           lat: "",
           lon: "",
           radius: 100,
-          password: "",
+          regeneratePassword: false,
         },
   );
   const set = (key, value) => setV((p) => ({ ...p, [key]: value }));
@@ -54,10 +54,16 @@ export function SessionForm({
           onSubmit={(e) => {
             e.preventDefault();
             run(async () => {
-              await api("session", v);
-              await refresh();
+              const saved = await api("session", v);
               onClose();
-            }, "Class saved.");
+              const refreshFailed = await refresh().then(() => false, () => true);
+              return { ...saved, refreshFailed };
+            }, (saved) => {
+              const message = saved.password
+                ? `Class saved. Session password: ${saved.password}`
+                : "Class saved.";
+              return saved.refreshFailed ? message + " Refresh to reload your classes." : message;
+            });
           }}
         >
           <div className="form-grid">
@@ -119,24 +125,13 @@ export function SessionForm({
               {l}
             </label>
           ))}
-          {!!v.pw && (
-            <Field
-              label={
-                existing
-                  ? "New session password (blank keeps current)"
-                  : "Session password"
-              }
-            >
-              <input
-                type="password"
-                minLength={4}
-                maxLength={128}
-                required={!existing}
-                value={v.password}
-                onChange={(e) => set("password", e.target.value)}
-              />
-            </Field>
-          )}
+          {!!v.pw && (existing?.pw ? (
+            <label className="check">
+              <input type="checkbox" checked={v.regeneratePassword}
+                onChange={(e) => set("regeneratePassword", e.target.checked)} />
+              Generate a new six-character password
+            </label>
+          ) : <p>A random six-character password appears after you save.</p>)}
           {!!v.gps && (
             <>
               <button

@@ -18,6 +18,7 @@ import { RecordRow, SessionForm } from "../Location Verification and Attendance 
 import { api, apiFetch } from "../User and System Management/api";
 import { campusDate, when } from "../User and System Management/campusTime";
 import Timetable from "./Timetable";
+import { enableNotifications, listenForNotifications, notificationsAvailable } from "./notifications";
 import { AccountView, SignInView } from "../User and System Management/AccountViews";
 
 export default function Dashboard() {
@@ -52,8 +53,8 @@ export default function Dashboard() {
     setBusy(true);
     setNotice(null);
     try {
-      await fn();
-      if (message) setNotice({ text: message });
+      const result = await fn();
+      if (message) setNotice({ text: typeof message === "function" ? message(result) : message });
     } catch (e) {
       setNotice({ text: e.message, error: true });
     } finally {
@@ -72,6 +73,20 @@ export default function Dashboard() {
     );
     return () => clearInterval(t);
   }, []);
+  const studentId = data?.user.role === "student" ? data.user.id : null;
+  useEffect(() => {
+    if (!studentId || !notificationsAvailable) return;
+    let active = true;
+    let unsubscribe;
+    listenForNotifications(() => refresh().catch(() => {})).then((stop) => {
+      if (active) unsubscribe = stop;
+      else stop?.();
+    }).catch(() => {});
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [studentId]);
   const teacher = data?.user.role === "lecturer",
     courses = data?.courses || [],
     sessions = (data?.sessions || []).filter(
@@ -508,6 +523,12 @@ export default function Dashboard() {
         )}
         {page === "Announcements" && (
           <>
+            {!teacher && notificationsAvailable && (
+              <button className="secondary" disabled={busy}
+                onClick={() => run(enableNotifications, "Class notifications enabled on this browser.")}>
+                Enable browser notifications
+              </button>
+            )}
             {teacher && (
               <section className="panel">
                 <h2>

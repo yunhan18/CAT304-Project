@@ -2,8 +2,10 @@ import { Router } from "express";
 import { col } from "../User and System Management/firebase.js";
 import { authorize, publicSession, seconds } from "../Location Verification and Attendance Session Management/attendanceRules.js";
 import { csvReport } from "./csvReport.js";
+import { registerNotifications } from "./notifications.js";
 
 export const dashboardRoutes = Router();
+dashboardRoutes.post("/api/notification-device", registerNotifications);
 
 async function state(u) {
   const courseDocs = await col("courses").get();

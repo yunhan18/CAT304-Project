@@ -13,7 +13,7 @@ assert.match(FIRESTORE_EMULATOR_HOST ?? "", loopbackHost);
 
 const { app } = await import("../src/api.js");
 const { col } = await import("../src/User and System Management/firebase.js");
-const { hashPassword, rotateSecret } = await import("../src/Location Verification and Attendance Session Management/attendanceRules.js");
+const { hashPassword, rotateSecret, verifyPassword } = await import("../src/Location Verification and Attendance Session Management/attendanceRules.js");
 
 test("dashboards and attendance read and write Firestore", { timeout: 90000 }, async () => {
   execFileSync(process.execPath, [
@@ -86,6 +86,26 @@ test("dashboards and attendance read and write Firestore", { timeout: 90000 }, a
     const [passwordRef, qrRef] = fixtures;
     const title = "Integration reminder " + randomUUID();
     try {
+      const schedule = {
+        course, date: new Date(Date.now() + 31 * 86400000).toISOString().slice(0, 10),
+        start: "14:00", end: "15:00", opens: "14:00", closes: "14:30",
+        room: "Generated password test", enabled: false, qr: false, gps: false, pw: true,
+      };
+      const created = await request("lecturer", "session", schedule);
+      const generatedRef = col("sessions").doc(created.id);
+      fixtures.push(generatedRef);
+      assert.match(created.password, /^[A-Z2-9]{6}$/);
+      const storedSession = (await generatedRef.get()).data();
+      assert.equal(storedSession.password, undefined);
+      assert.ok(verifyPassword(created.password, storedSession.password_hash));
+      const unchanged = await request("lecturer", "session", { ...schedule, id: created.id });
+      assert.equal(unchanged.password, undefined);
+      assert.equal((await generatedRef.get()).data().password_hash, storedSession.password_hash);
+      const rotated = await request("lecturer", "session", { ...schedule, id: created.id, regeneratePassword: true });
+      assert.match(rotated.password, /^[A-Z2-9]{6}$/);
+      assert.ok(verifyPassword(rotated.password, (await generatedRef.get()).data().password_hash));
+      await request("student", "notification-device", { token: "emulator-device" }, 503);
+
       for (const [ref, qr] of [[passwordRef, false], [qrRef, true]]) {
         await ref.set({
           id: ref.id, course, date, start: "00:00", end: "23:59",
