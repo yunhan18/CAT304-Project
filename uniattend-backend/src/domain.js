@@ -1,0 +1,348 @@
+import {
+  randomBytes,
+  randomUUID,
+  scryptSync,
+  timingSafeEqual,
+  createHmac,
+} from "node:crypto";
+export class ApiError extends Error {
+  constructor(message, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+export function requireValue(value, message, status = 400) {
+  if (!value) throw new ApiError(message, status);
+}
+export const seconds = () => Date.now() / 1000;
+export const id = () => randomUUID();
+export function validId(value) {
+  requireValue(
+    typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value),
+    "Invalid identifier",
+  );
+  return value;
+}
+export function text(value, min, max, label) {
+  requireValue(typeof value === "string", `Invalid ${label}`);
+  const v = value.trim();
+  requireValue(
+    v.length >= min && v.length <= max,
+    `${label} must contain ${min}–${max} characters`,
+  );
+  return v;
+}
+export function stamp(date, time) {
+  return Date.parse(`${date}T${time}:00+08:00`) / 1000;
+}
+export function active(s, now = seconds()) {
+  return Boolean(
+    s.enabled &&
+    stamp(s.date, s.start) <= now &&
+    now < stamp(s.date, s.end) &&
+    stamp(s.date, s.opens) <= now &&
+    now < stamp(s.date, s.closes),
+  );
+}
+export function authorize(u, c) {
+  requireValue(c, "Course not found", 404);
+  requireValue(
+    u.role === "lecturer"
+      ? c.lecturer_id === u.id
+      : u.role === "student" && c.students.some((r) => r.student === u.id),
+    "Access denied",
+    403,
+  );
+}
+export function role(u, expected) {
+  requireValue(u.role === expected, `${expected} access required`, 403);
+}
+export function hashPassword(value) {
+  const salt = randomBytes(16).toString("hex");
+  return salt + ":" + scryptSync(value, salt, 64).toString("hex");
+}
+export function verifyPassword(value, stored) {
+  if (typeof value !== "string" || value.length > 128 || !stored) return false;
+  const [salt, hash] = stored.split(":");
+  if (!salt || !hash) return false;
+  const actual = scryptSync(value, salt, 64),
+    expected = Buffer.from(hash, "hex");
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+export function rotateSecret() {
+  return randomBytes(32).toString("hex");
+}
+export function makeQr(s, now = seconds()) {
+  requireValue(
+    s.qr && active(s, now),
+    "QR available only while attendance is open",
+    409,
+  );
+  const expires = Math.floor(
+    Math.min(now + 60, stamp(s.date, s.closes), stamp(s.date, s.end)),
+  );
+  const payload = `${s.id}.${expires}`;
+  return {
+    token:
+      payload +
+      "." +
+      createHmac("sha256", s.qr_secret).update(payload).digest("hex"),
+    expires,
+  };
+}
+export function verifyQr(s, token, now = seconds()) {
+  const bits = typeof token === "string" ? token.split(".") : [];
+  requireValue(
+    bits.length === 3 && bits[0] === s.id && /^\d+$/.test(bits[1]),
+    "Invalid QR code",
+  );
+  requireValue(
+    now < Number(bits[1]) && Number(bits[1]) <= now + 61,
+    "QR code expired; scan again",
+  );
+  const expected = createHmac("sha256", s.qr_secret)
+    .update(bits.slice(0, 2).join("."))
+    .digest("hex");
+  requireValue(
+    /^[a-f0-9]{64}$/.test(bits[2]) &&
+      timingSafeEqual(Buffer.from(bits[2]), Buffer.from(expected)),
+    "Invalid QR code",
+  );
+}
+export function verifyGps(s, g, now = seconds()) {
+  requireValue(
+    g &&
+      ["latitude", "longitude", "accuracy", "timestamp"].every(
+        (k) => typeof g[k] === "number" && Number.isFinite(g[k]),
+      ),
+    "GPS reading is missing or invalid",
+  );
+  requireValue(
+    Math.abs(g.latitude) <= 90 &&
+      Math.abs(g.longitude) <= 180 &&
+      g.accuracy >= 0 &&
+      g.accuracy <= s.radius &&
+      Math.abs(now - g.timestamp / 1000) <= 60,
+    "GPS reading is stale or inaccurate; retry",
+  );
+  const rad = (x) => (x * Math.PI) / 180;
+  const a =
+    Math.sin(rad(g.latitude - s.lat) / 2) ** 2 +
+    Math.cos(rad(g.latitude)) *
+      Math.cos(rad(s.lat)) *
+      Math.sin(rad(g.longitude - s.lon) / 2) ** 2;
+  const distance = 6371000 * 2 * Math.asin(Math.sqrt(Math.min(1, a)));
+  requireValue(
+    distance <= s.radius,
+    `Outside attendance area (${Math.round(distance)} m away)`,
+  );
+  return distance;
+}
+export function publicSession(s, u, now = seconds()) {
+  const { qr_secret, password_hash, ...safe } = s;
+  safe.active = active(s, now);
+  safe.ended = now >= stamp(s.date, s.end);
+  safe.records = s.records
+    .filter((r) => u.role === "lecturer" || r.student === u.id)
+    .map((r) => ({
+      ...r,
+      status: r.status === "Not marked" && safe.ended ? "Absent" : r.status,
+    }));
+  return safe;
+}
+export function validateSession(data, old, c, otherSessions, now = seconds()) {
+  const course = validId(data.course);
+  requireValue(course === c.code, "Invalid course");
+  if (old) {
+    requireValue(
+      old.course === course,
+      "Course cannot change on an existing session",
+    );
+    requireValue(
+      now < stamp(old.date, old.end),
+      "Ended sessions cannot be edited",
+    );
+  }
+  const { date, start, end, opens, closes } = data;
+  requireValue(
+    typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date),
+    "Invalid date",
+  );
+  const d = new Date(`${date}T00:00:00Z`);
+  requireValue(
+    Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === date,
+    "Invalid calendar date",
+  );
+  requireValue(
+    [start, end, opens, closes].every(
+      (x) => typeof x === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(x),
+    ),
+    "Invalid time",
+  );
+  requireValue(
+    start <= opens && opens < closes && closes <= end && stamp(date, end) > now,
+    "Attendance window must be within a current or future class",
+  );
+  requireValue(!data.face, "Facial verification is not implemented");
+  for (const k of ["enabled", "qr", "gps", "pw"])
+    requireValue([true, false, 0, 1].includes(data[k]), `Invalid ${k} setting`);
+  if (old && now >= stamp(old.date, old.start))
+    requireValue(
+      ["course", "date", "start", "end", "room"].every(
+        (k) => data[k] === old[k],
+      ),
+      "Only attendance settings can change after class starts",
+    );
+  const students = new Set(c.students.map((r) => r.student));
+  requireValue(
+    !otherSessions.some(
+      (s) =>
+        s.id !== old?.id &&
+        s.date === date &&
+        start < s.end &&
+        end > s.start &&
+        (s.lecturer_id === c.lecturer_id ||
+          s.records.some((r) => students.has(r.student))),
+    ),
+    "Class overlaps another class for this lecturer or roster",
+  );
+  let lat = null,
+    lon = null,
+    radius = 100;
+  if (data.gps) {
+    requireValue(
+      [data.lat, data.lon, data.radius].every(
+        (v) => v !== "" && v !== null && v !== undefined,
+      ),
+      "Enter classroom coordinates and radius",
+    );
+    [lat, lon, radius] = [data.lat, data.lon, data.radius].map(Number);
+    requireValue(
+      [lat, lon, radius].every(Number.isFinite) &&
+        Math.abs(lat) <= 90 &&
+        Math.abs(lon) <= 180 &&
+        radius >= 10 &&
+        radius <= 5000,
+      "Invalid GPS centre or radius (10–5000m)",
+    );
+  }
+  let password_hash = old?.password_hash || null;
+  if (data.password) {
+    requireValue(
+      typeof data.password === "string" &&
+        data.password.length >= 4 &&
+        data.password.length <= 128,
+      "Session password must be 4–128 characters",
+    );
+    password_hash = hashPassword(data.password);
+  }
+  requireValue(!data.pw || password_hash, "Enter a session password");
+  return {
+    id: old?.id || id(),
+    course,
+    lecturer_id: c.lecturer_id,
+    date,
+    start,
+    end,
+    opens,
+    closes,
+    room: text(data.room, 1, 150, "Room"),
+    enabled: !!data.enabled,
+    qr: !!data.qr,
+    gps: !!data.gps,
+    pw: !!data.pw,
+    lat,
+    lon,
+    radius,
+    password_hash,
+    qr_secret: rotateSecret(),
+    records:
+      old?.records ||
+      c.students.map((r) => ({
+        ...r,
+        status: "Not marked",
+        reason: "",
+        review_note: "",
+        updated: null,
+      })),
+  };
+}
+export function applyAttendance(s, u, path, data, now = seconds()) {
+  const isRecord = path === "record";
+  role(u, isRecord ? "lecturer" : "student");
+  const student = isRecord ? validId(data.student) : u.id;
+  const r = s.records.find((r) => r.student === student);
+  requireValue(r, "Student not on session roster", 403);
+  if (isRecord) {
+    requireValue(now >= stamp(s.date, s.start), "Class has not started");
+    requireValue(
+      ["Present", "Absent", "Excused"].includes(data.status),
+      "Invalid status",
+    );
+    r.status = data.status;
+    r.review_note = text(data.note, 1, 1000, "Review/correction reason");
+  } else {
+    requireValue(
+      ["Not marked", "Absent"].includes(r.status),
+      "Attendance already recorded or pending",
+      409,
+    );
+    if (path === "review") {
+      requireValue(
+        stamp(s.date, s.start) <= now &&
+          now <= stamp(s.date, s.end) + 7 * 86400,
+        "Review requests allowed from class start until seven days after class",
+      );
+      r.reason = text(data.reason, 5, 1000, "Reason");
+      r.status = "Pending Review";
+    } else {
+      requireValue(
+        active(s, now),
+        "Attendance is closed or outside class time",
+        409,
+      );
+      if (s.pw)
+        requireValue(
+          verifyPassword(data.password, s.password_hash),
+          "Incorrect session password",
+        );
+      if (s.qr) verifyQr(s, data.token, now);
+      if (s.gps) verifyGps(s, data.location, now);
+      r.status = "Present";
+      r.reason = "";
+    }
+    r.review_note = "";
+  }
+  r.updated = now;
+  return s;
+}
+export function csvReport(sessions) {
+  const rows = [
+    ["Course", "Date", "Start", "Student ID", "Name", "Status", "Review note"],
+  ];
+  for (const s of sessions)
+    for (const r of s.records)
+      rows.push([
+        s.course,
+        s.date,
+        s.start,
+        r.matric || r.student,
+        r.name,
+        r.status,
+        r.review_note,
+      ]);
+  return (
+    "\uFEFF" +
+    rows
+      .map((row) =>
+        row
+          .map((value) => {
+            let v = String(value ?? "");
+            if (/^[\s]*[=+\-@]/.test(v)) v = "'" + v;
+            return '"' + v.replaceAll('"', '""') + '"';
+          })
+          .join(","),
+      )
+      .join("\r\n")
+  );
+}

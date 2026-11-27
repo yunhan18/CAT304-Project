@@ -1,8 +1,8 @@
-node_modules/
-dist/
-.idea/
-*.iml
-.env
-.env.*
-!.env.example
-*.log
+**/node_modules/
+**/dist/
+**/.env
+**/.env.local
+**/*-adminsdk-*.json
+**/*service-account*.json
+*-debug.log
+.firebase/

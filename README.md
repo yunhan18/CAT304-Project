@@ -1,15 +1,32 @@
-# UniAttend: Smart Attendance Management System
+# Run UniAttend locally
 
-## 🚀 How to Run the Project
+1. Install Node.js 22+ and Java 21+.
+2. Open PowerShell in the project root (`CAT304-Project`). To override the local defaults, copy `.env.example` to `.env`:
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+3. Install the project packages:
+   ```powershell
+   npm install
+   ```
+4. Start the Firebase emulators, backend, and frontend:
+   ```powershell
+   npm run dev
+   ```
+5. Open http://localhost:5174.
 
-### Frontend (React)
+The local stack uses the `demo-uniattend` Firebase emulators. The backend seeds demo data on startup, and you can inspect the Firestore documents at http://127.0.0.1:4000/firestore. The emulator data is temporary.
 
-Make sure **Node.js** and **npm** are installed.
+| Role | Demo email | Demo password |
+| --- | --- | --- |
+| Lecturer | lecturer1@uniattend.test | Lecturer123! |
+| Student | st007@uniattend.test | Student123! |
 
-The frontend is located in the `uniattend-frontend` folder.
+In Class Management, schedule a class and set its attendance window in Malaysia time. Enable the session password or QR code and turn on GPS only if needed. For a QR check-in, the lecturer opens the class and displays its code. The student selects the same class under Attendance, scans the code and submits the check-in. A student can request manual review from the class page, and the lecturer can resolve it from the roster. Reports supports CSV and the browser's Print / Save PDF dialog.
 
-```bash
-cd uniattend-frontend
-npm install
-npm run dev
-```
+## Run against Cloud Firestore
+
+1. In Firebase project `cat304-project-9a232`, create the default Firestore database and enable Email/Password for the existing account flow. The Auth accounts need matching Firestore user profiles and course memberships.
+2. Copy `uniattend-backend/.env.example` to `uniattend-backend/.env`. In that file, point `GOOGLE_APPLICATION_CREDENTIALS` to an authorized service-account JSON outside the repository, or use existing Application Default Credentials. Leave both emulator hosts unset.
+3. Run `npm run check --workspace=uniattend-backend` to verify the connection.
+4. In separate terminals, run `npm run start --workspace=uniattend-backend` and `npm run dev --workspace=uniattend-frontend`. Leave `VITE_USE_FIREBASE_EMULATORS` unset or set it to `false` in the frontend environment. Open http://localhost:5174.

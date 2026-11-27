@@ -1,0 +1,234 @@
+import { useState } from "react";
+import { Badge, Field } from "../../components/FormElements";
+import { api } from "../../services/api";
+import { campusDate } from "../../utils/campusTime";
+import { gps } from "../../utils/location";
+
+export function SessionForm({
+  courses, existing, onClose, feedback, busy, run, refresh,
+}) {
+  const [v, setV] = useState(
+    existing
+      ? { ...existing, password: "" }
+      : {
+          course: courses[0]?.code,
+          date: campusDate(),
+          start: "09:00",
+          end: "10:00",
+          opens: "09:00",
+          closes: "09:15",
+          room: "",
+          enabled: false,
+          qr: false,
+          gps: false,
+          pw: false,
+          lat: "",
+          lon: "",
+          radius: 100,
+          password: "",
+        },
+  );
+  const set = (key, value) => setV((p) => ({ ...p, [key]: value }));
+  return (
+    <div className="modal-backdrop">
+      <section
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="session-title"
+      >
+        <div className="section-heading">
+          <h2 id="session-title">
+            {existing ? "Edit class" : "Schedule a class"}
+          </h2>
+          <button className="secondary" onClick={onClose}>
+            Close
+          </button>
+        </div>
+        {feedback}
+        <p>
+          All class times use Malaysia time (UTC+8). All enabled checks are
+          required together.
+        </p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(async () => {
+              await api("session", v);
+              await refresh();
+              onClose();
+            }, "Class saved.");
+          }}
+        >
+          <div className="form-grid">
+            <Field label="Course">
+              <select
+                value={v.course}
+                onChange={(e) => set("course", e.target.value)}
+              >
+                {courses.map((c) => (
+                  <option key={c.code}>{c.code}</option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Date">
+              <input
+                type="date"
+                required
+                value={v.date}
+                onChange={(e) => set("date", e.target.value)}
+              />
+            </Field>
+            {[
+              ["start", "Class starts"],
+              ["end", "Class ends"],
+              ["opens", "Attendance opens"],
+              ["closes", "Attendance closes"],
+            ].map(([k, l]) => (
+              <Field key={k} label={l}>
+                <input
+                  type="time"
+                  required
+                  value={v[k]}
+                  onChange={(e) => set(k, e.target.value)}
+                />
+              </Field>
+            ))}
+            <Field label="Room / venue">
+              <input
+                required
+                maxLength={150}
+                value={v.room}
+                onChange={(e) => set("room", e.target.value)}
+              />
+            </Field>
+          </div>
+          <h3>Attendance settings</h3>
+          {[
+            ["enabled", "Enable attendance during the window"],
+            ["qr", "Require QR code"],
+            ["gps", "Require GPS location"],
+            ["pw", "Require session password"],
+          ].map(([k, l]) => (
+            <label className="check" key={k}>
+              <input
+                type="checkbox"
+                checked={!!v[k]}
+                onChange={(e) => set(k, e.target.checked)}
+              />
+              {l}
+            </label>
+          ))}
+          {!!v.pw && (
+            <Field
+              label={
+                existing
+                  ? "New session password (blank keeps current)"
+                  : "Session password"
+              }
+            >
+              <input
+                type="password"
+                minLength={4}
+                maxLength={128}
+                required={!existing}
+                value={v.password}
+                onChange={(e) => set("password", e.target.value)}
+              />
+            </Field>
+          )}
+          {!!v.gps && (
+            <>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() =>
+                  run(async () => {
+                    const p = await gps();
+                    setV((v) => ({ ...v, lat: p.latitude, lon: p.longitude }));
+                  })
+                }
+              >
+                Use my location as classroom centre
+              </button>
+              <div className="form-grid">
+                {[
+                  ["lat", "Latitude", -90, 90],
+                  ["lon", "Longitude", -180, 180],
+                  ["radius", "Allowed radius (metres)", 10, 5000],
+                ].map(([k, l, min, max]) => (
+                  <Field key={k} label={l}>
+                    <input
+                      type="number"
+                      step="any"
+                      min={min}
+                      max={max}
+                      required
+                      value={v[k] ?? ""}
+                      onChange={(e) => set(k, e.target.value)}
+                    />
+                  </Field>
+                ))}
+              </div>
+            </>
+          )}
+          <button disabled={busy}>Save class</button>
+        </form>
+      </section>
+    </div>
+  );
+}
+export function RecordRow({ r, s, run, refresh }) {
+  const [status, setStatus] = useState("Present"),
+    [note, setNote] = useState("");
+  return (
+    <tr>
+      <td>
+        <strong>{r.name}</strong>
+        <small>{r.student}</small>
+      </td>
+      <td>
+        <Badge>{r.status}</Badge>
+        {r.reason && <p>{r.reason}</p>}
+        {r.review_note && <small>{r.review_note}</small>}
+      </td>
+      <td>
+        <form
+          className="record-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(async () => {
+              await api("record", {
+                id: s.id,
+                student: r.student,
+                status,
+                note,
+              });
+              setNote("");
+              await refresh();
+            }, "Record updated.");
+          }}
+        >
+          <select
+            aria-label={"Status for " + r.name}
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+          >
+            {["Present", "Absent", "Excused"].map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+          <input
+            required
+            aria-label={"Correction reason for " + r.name}
+            placeholder="Review / correction reason"
+            value={note}
+            maxLength={1000}
+            onChange={(e) => setNote(e.target.value)}
+          />
+          <button>Save</button>
+        </form>
+      </td>
+    </tr>
+  );
+}

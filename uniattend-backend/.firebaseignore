@@ -1,0 +1,9 @@
+node_modules
+.git
+.env*
+test
+README.md
+API.md
+*-adminsdk-*.json
+*service-account*.json
+scripts
