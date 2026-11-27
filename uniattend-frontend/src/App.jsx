@@ -17,6 +17,7 @@ import { CheckIn, QRPanel } from "./features/attendance/AttendanceVerification";
 import { RecordRow, SessionForm } from "./features/attendance/SessionManagement";
 import { api, apiFetch } from "./services/api";
 import { campusDate, when } from "./utils/campusTime";
+import Timetable from "./features/attendance/Timetable";
 
 export default function App() {
   const [data, setData] = useState(null),
@@ -30,10 +31,12 @@ export default function App() {
     [login, setLogin] = useState({ email: "", password: "" }),
     [announcement, setAnnouncement] = useState(null);
   const inFlight = useRef(false);
+  const sessionVersion = useRef(0);
   async function refresh() {
+    const version = sessionVersion.current;
     try {
       const d = await api("state");
-      setData(d);
+      if (version === sessionVersion.current) setData(d);
       return d;
     } catch (e) {
       if (e.status === 401) setData(null);
@@ -231,18 +234,6 @@ export default function App() {
           </div>
           <strong>{data.user.name}</strong>
           <small>{data.user.email}</small>
-          <button
-            className="plain"
-            onClick={() =>
-              run(async () => {
-                await api("logout", {});
-                setData(null);
-                setLogin({ email: "", password: "" });
-              })
-            }
-          >
-            <LogOut size={16} /> Sign out
-          </button>
         </div>
       </aside>
       <main className="workspace">
@@ -256,10 +247,29 @@ export default function App() {
                 : "Manage your academic day with UniAttend."}
             </p>
           </div>
-          <div className="date">
-            <Clock size={17} />
-            {campusDate()}
-            <small>Malaysia time · UTC+8</small>
+          <div className="header-actions">
+            <div className="date">
+              <Clock size={17} />
+              {campusDate()}
+              <small>Malaysia time · UTC+8</small>
+            </div>
+            <button
+              type="button"
+              className="secondary logout-button"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  await api("logout", {});
+                  sessionVersion.current += 1;
+                  setData(null);
+                  setEdit(null);
+                  setAnnouncement(null);
+                  setLogin({ email: "", password: "" });
+                })
+              }
+            >
+              <LogOut size={16} aria-hidden="true" /> Log out
+            </button>
           </div>
         </header>
         {!edit && banner}
@@ -268,7 +278,7 @@ export default function App() {
             Saving / checking…
           </div>
         )}
-        {page !== "Account" && (
+        {page !== "Account" && page !== "Timetable" && (
           <div className="toolbar">
             <Field label="Course">
               <select
@@ -381,7 +391,19 @@ export default function App() {
             </section>
           </>
         )}
-        {["Timetable", "Class Management", "Attendance"].includes(page) && (
+        {page === "Timetable" && (
+          <Timetable
+            courses={courses}
+            sessions={data.sessions}
+            onSchedule={teacher ? () => setEdit({}) : undefined}
+            onAttendance={(id) => {
+              setCourse("");
+              setPage("Attendance");
+              setSelected(id);
+            }}
+          />
+        )}
+        {["Class Management", "Attendance"].includes(page) && (
           <>
             <div className="section-heading">
               <h2>

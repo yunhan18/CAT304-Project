@@ -188,6 +188,17 @@ header small {
 header h1 {
   margin: 12px 0 8px;
 }
+.header-actions {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+.logout-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
 .date {
   display: flex;
   align-items: center;
@@ -578,16 +589,8 @@ footer {
     white-space: nowrap;
   }
   .portal-label,
-  .sidebar-bottom .avatar,
-  .sidebar-bottom strong,
-  .sidebar-bottom small {
-    display: none;
-  }
   .sidebar-bottom {
-    position: absolute;
-    right: 20px;
-    top: 18px;
-    padding: 0;
+    display: none;
   }
   .workspace {
     margin: 0;
