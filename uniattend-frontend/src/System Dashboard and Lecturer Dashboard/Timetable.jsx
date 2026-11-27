@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, MapPin, X } from "lucide-react";
 import { Badge } from "../User and System Management/FormElements";
-import { when } from "../User and System Management/campusTime";
+import { campusDate, campusWeekStart, when } from "../User and System Management/campusTime";
 import "./Timetable.css";
 
 const accents = ["purple", "green", "orange", "blue"];
@@ -31,9 +31,8 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
   }, []);
 
   // Treat calendar dates as UTC midnights after computing the campus date.
-  const today = new Date(now.getTime() + 8 * 3600000).toISOString().slice(0, 10);
-  const monday = new Date(today + "T00:00:00Z");
-  monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+  const today = campusDate(now.getTime());
+  const monday = campusWeekStart(today);
   const dates = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(monday);
     date.setUTCDate(date.getUTCDate() + index);

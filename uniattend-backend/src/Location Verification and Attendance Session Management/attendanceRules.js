@@ -38,8 +38,6 @@ export function stamp(date, time) {
 export function active(s, now = seconds()) {
   return Boolean(
     s.enabled &&
-    stamp(s.date, s.start) <= now &&
-    now < stamp(s.date, s.end) &&
     stamp(s.date, s.opens) <= now &&
     now < stamp(s.date, s.closes),
   );
@@ -78,9 +76,12 @@ export function makeQr(s, now = seconds()) {
     "QR available only while attendance is open",
     409,
   );
-  const expires = Math.floor(
-    Math.min(now + 60, stamp(s.date, s.closes), stamp(s.date, s.end)),
-  );
+  const opens = stamp(s.date, s.opens);
+  const closes = stamp(s.date, s.closes);
+  const interval = s.qrMode === "15" ? 15 : 30;
+  const expires = s.qrMode === "fixed"
+    ? closes
+    : Math.min(opens + (Math.floor((now - opens) / interval) + 1) * interval, closes);
   const payload = `${s.id}.${expires}`;
   return {
     token:
@@ -88,6 +89,7 @@ export function makeQr(s, now = seconds()) {
       "." +
       createHmac("sha256", s.qr_secret).update(payload).digest("hex"),
     expires,
+    refreshAfterMs: s.qrMode === "fixed" ? null : Math.ceil((expires - now) * 1000),
   };
 }
 export function verifyQr(s, token, now = seconds()) {
@@ -97,7 +99,7 @@ export function verifyQr(s, token, now = seconds()) {
     "Invalid QR code",
   );
   requireValue(
-    now < Number(bits[1]) && Number(bits[1]) <= now + 61,
+    now < Number(bits[1]) && Number(bits[1]) <= stamp(s.date, s.closes),
     "QR code expired; scan again",
   );
   const expected = createHmac("sha256", s.qr_secret)
@@ -139,10 +141,12 @@ export function verifyGps(s, g, now = seconds()) {
   return distance;
 }
 export function publicSession(s, u, now = seconds()) {
-  const { qr_secret, password_hash, attendance_due, ...safe } = s;
+  const { qr_secret, password_hash, display_password, attendance_due, attendance_closed_at, attendance_opened, ...safe } = s;
   safe.active = active(s, now);
   safe.ended = now >= stamp(s.date, s.end);
-  safe.attendanceClosed = now >= stamp(s.date, s.closes);
+  safe.attendanceClosed = attendance_closed_at != null || now >= stamp(s.date, s.closes);
+  safe.attendanceOpened = attendance_opened === true || attendance_closed_at != null ||
+    (!!s.enabled && now >= stamp(s.date, s.opens));
   safe.records = s.records
     .filter((r) => u.role === "lecturer" || r.student === u.id)
     .map((r) => ({
@@ -151,6 +155,38 @@ export function publicSession(s, u, now = seconds()) {
     }));
   return safe;
 }
+
+export function markUnrecordedAbsent(records, updated) {
+  return records.map((record) =>
+    record.status === "Not marked" ? { ...record, status: "Absent", updated } : record,
+  );
+}
+
+export function setAttendanceEnabled(session, enabled, now = seconds()) {
+  if (session.enabled === enabled) return;
+  const deadline = stamp(session.date, session.closes);
+  if (enabled) {
+    const closedAt = session.attendance_closed_at;
+    if (closedAt != null && now < deadline) {
+      session.records = session.records.map((record) =>
+        record.status === "Absent" && record.updated === closedAt
+          ? { ...record, status: "Not marked", updated: null }
+          : record,
+      );
+    }
+    delete session.attendance_closed_at;
+    session.attendance_due = deadline;
+  } else if (now >= stamp(session.date, session.opens)) {
+    session.attendance_opened = true;
+    if (now < deadline) {
+      session.attendance_closed_at = now;
+      session.records = markUnrecordedAbsent(session.records, now);
+      delete session.attendance_due;
+    }
+  }
+  session.enabled = enabled;
+}
+
 export function validateSession(data, old, c, otherSessions, now = seconds()) {
   const course = validId(data.course);
   requireValue(course === c.code, "Invalid course");
@@ -158,10 +194,6 @@ export function validateSession(data, old, c, otherSessions, now = seconds()) {
     requireValue(
       old.course === course,
       "Course cannot change on an existing session",
-    );
-    requireValue(
-      now < stamp(old.date, old.end),
-      "Ended sessions cannot be edited",
     );
   }
   const { date, start, end, opens, closes } = data;
@@ -181,20 +213,25 @@ export function validateSession(data, old, c, otherSessions, now = seconds()) {
     "Invalid time",
   );
   requireValue(start < end, "Class end time must be after the class start time.");
-  requireValue(stamp(date, end) > now, "This class end time has already passed in Malaysia time. Choose a later time or date.");
+  requireValue(old || stamp(date, end) > now, "Choose a class end time that has not passed.");
   requireValue(
-    start <= opens && opens < closes && closes <= end,
-    "Attendance must open and close within the class hours, and close after it opens.",
+    opens < closes,
+    "Attendance must close after it opens.",
   );
   requireValue(!data.face, "Facial verification is not implemented");
   for (const k of ["enabled", "qr", "gps", "pw"])
     requireValue([true, false, 0, 1].includes(data[k]), `Invalid ${k} setting`);
+  const noRestriction = data.noRestriction ?? false;
+  requireValue(typeof noRestriction === "boolean", "Invalid no restriction setting");
+  requireValue(!noRestriction || !(data.qr || data.gps || data.pw), "No restriction cannot be combined with verification checks");
+  const qrMode = data.qrMode ?? old?.qrMode ?? "30";
+  requireValue(["fixed", "15", "30"].includes(qrMode), "Invalid QR code refresh setting");
   if (old && now >= stamp(old.date, old.start))
     requireValue(
-      ["course", "date", "start", "end", "room"].every(
+      ["course", "date", "start", "room"].every(
         (k) => data[k] === old[k],
       ),
-      "Only attendance settings can change after class starts",
+      "Course, date, start time and venue are locked after class starts",
     );
   const students = new Set(c.students.map((r) => r.student));
   requireValue(
@@ -240,7 +277,17 @@ export function validateSession(data, old, c, otherSessions, now = seconds()) {
     password_hash = hashPassword(data.password);
   }
   requireValue(!data.pw || password_hash, "Enter a session password");
-  return {
+  const previousDeadline = old ? stamp(old.date, old.closes) : null;
+  let records = old?.records;
+  if (old && data.enabled && old.attendance_closed_at == null &&
+    previousDeadline <= now && stamp(date, closes) > now) {
+    records = records.map((record) =>
+      record.status === "Absent" && record.updated === previousDeadline
+        ? { ...record, status: "Not marked", updated: null }
+        : record,
+    );
+  }
+  const session = {
     id: old?.id || id(),
     course,
     lecturer_id: c.lecturer_id,
@@ -249,19 +296,25 @@ export function validateSession(data, old, c, otherSessions, now = seconds()) {
     end,
     opens,
     closes,
-    attendance_due: stamp(date, closes),
+    ...(old?.attendance_closed_at != null
+      ? { attendance_closed_at: old.attendance_closed_at }
+      : { attendance_due: stamp(date, closes) }),
+    ...(old?.attendance_opened ? { attendance_opened: true } : {}),
     room: text(data.room, 1, 150, "Room"),
-    enabled: !!data.enabled,
+    enabled: old ? !!old.enabled : !!data.enabled,
+    noRestriction,
     qr: !!data.qr,
+    qrMode,
     gps: !!data.gps,
     pw: !!data.pw,
     lat,
     lon,
     radius,
     password_hash,
+    ...(data.pw && !data.password && old?.display_password ? { display_password: old.display_password } : {}),
     qr_secret: rotateSecret(),
     records:
-      old?.records ||
+      records ||
       c.students.map((r) => ({
         ...r,
         status: "Not marked",
@@ -270,6 +323,8 @@ export function validateSession(data, old, c, otherSessions, now = seconds()) {
         updated: null,
       })),
   };
+  setAttendanceEnabled(session, !!data.enabled, now);
+  return session;
 }
 export function applyAttendance(s, u, path, data, now = seconds()) {
   const isRecord = path === "record";
@@ -284,7 +339,7 @@ export function applyAttendance(s, u, path, data, now = seconds()) {
       "Invalid status",
     );
     r.status = data.status;
-    r.review_note = text(data.note, 1, 1000, "Review/correction reason");
+    r.review_note = text(data.note ?? "", 0, 1000, "Review/correction reason");
   } else {
     requireValue(
       ["Not marked", "Absent"].includes(r.status),

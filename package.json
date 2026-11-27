@@ -12,14 +12,12 @@
   ],
   "scripts": {
     "dev": "cross-env FIREBASE_PROJECT_ID=cat304-project-9a232 PORT=8001 VITE_DEV_PORT=5175 VITE_API_PROXY_TARGET=http://127.0.0.1:8001 node scripts/dev.js",
-    "dev:app": "npm --silent run check --workspace=uniattend-backend && concurrently --kill-others --names backend,frontend \"npm --silent run start --workspace=uniattend-backend\" \"npm --silent run dev:frontend\"",
-    "dev:frontend": "node scripts/wait-for-backend.js && npm --silent run dev --workspace=uniattend-frontend"
+    "dev:app": "concurrently --kill-others --names backend,frontend \"npm --silent run start --workspace=uniattend-backend\" \"npm --silent run dev --workspace=uniattend-frontend\""
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
     "cross-env": "^7.0.3",
     "dotenv-cli": "^8.0.0",
-    "firebase-admin": "13.10.0",
-    "wait-on": "^8.0.4"
+    "firebase-admin": "13.10.0"
   }
 }

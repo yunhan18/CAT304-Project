@@ -1,6 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { col, db } from "../User and System Management/firebase.js";
-import { seconds, stamp } from "./attendanceRules.js";
+import { markUnrecordedAbsent, seconds, stamp } from "./attendanceRules.js";
 
 function needsFinalizing(session, now) {
   return session && stamp(session.date, session.closes) <= now &&
@@ -16,9 +16,7 @@ export async function finalizeSession(snapshot, now = seconds()) {
     if (!needsFinalizing(session, now)) return session;
 
     const updated = stamp(session.date, session.closes);
-    const records = session.records.map((record) =>
-      record.status === "Not marked" ? { ...record, status: "Absent", updated } : record,
-    );
+    const records = markUnrecordedAbsent(session.records, updated);
     transaction.update(snapshot.ref, { records, attendance_due: FieldValue.delete() });
     return { ...session, records };
   });

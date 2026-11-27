@@ -4,11 +4,13 @@ import { db, col } from "../User and System Management/firebase.js";
 import { notifyStudents } from "../System Dashboard and Lecturer Dashboard/notifications.js";
 import {
   requireValue, seconds, id, validId, text, stamp, authorize, role,
-  rotateSecret, makeQr, validateSession, applyAttendance,
+  active, hashPassword, rotateSecret, makeQr, validateSession, applyAttendance, setAttendanceEnabled,
 } from "./attendanceRules.js";
 
 export const attendanceRoutes = Router();
 const passwordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const generatePassword = () =>
+  Array.from({ length: 6 }, () => passwordAlphabet[randomInt(passwordAlphabet.length)]).join("");
 
 // Persistent per-user limit, committed before validation so rejected attempts count.
 async function attempt(uid, sid) {
@@ -45,6 +47,7 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
         "session",
         "toggle",
         "qr",
+        "session-password",
         "checkin",
         "review",
         "record",
@@ -108,7 +111,7 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
         );
         const password = data.pw && !data.password &&
           (data.regeneratePassword === true || !old?.pw || !old?.password_hash)
-          ? Array.from({ length: 6 }, () => passwordAlphabet[randomInt(passwordAlphabet.length)]).join("")
+          ? generatePassword()
           : undefined;
         const updated = validateSession(
           password ? { ...data, password } : data,
@@ -116,7 +119,8 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
           course,
           daySessions.docs.map((d) => ({ ...d.data(), id: d.id })),
         );
-        output = { ok: true, id: updated.id, ...(password && { password }) };
+        if (password) updated.display_password = password;
+        output = { ok: true, id: updated.id };
         write = () => {
           tx.set(col("sessions").doc(updated.id), updated);
           tx.set(lock, { updated: seconds(), nonce: id() });
@@ -153,13 +157,23 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
       } else if (action === "qr") {
         role(u, "lecturer");
         output = makeQr(s);
+      } else if (action === "session-password") {
+        role(u, "lecturer");
+        requireValue(s.pw && active(s), "Password available only while attendance is open", 409);
+        if (!s.display_password && data.replaceLegacy === true) {
+          s.display_password = generatePassword();
+          s.password_hash = hashPassword(s.display_password);
+          write = () => tx.set(ref, s);
+        }
+        output = { password: s.display_password ?? null };
       } else if (action === "toggle") {
         role(u, "lecturer");
-        requireValue(seconds() < stamp(s.date, s.end), "Session has ended");
+        const now = seconds();
+        requireValue(now < stamp(s.date, s.closes), "Attendance window has ended");
         const enabled = data.enabled ?? !s.enabled;
         requireValue(typeof enabled === "boolean", "Invalid attendance setting");
         if (s.enabled !== enabled) {
-          s.enabled = enabled;
+          setAttendanceEnabled(s, enabled, now);
           s.qr_secret = rotateSecret();
           write = () => tx.set(ref, s);
         }

@@ -1,5 +1,0 @@
-{
- "firestore":{"rules":"firestore.rules","indexes":"firestore.indexes.json"},
- "functions":[{"source":"uniattend-backend","codebase":"uniattend","runtime":"nodejs22"}],
- "hosting":{"site":"cat304-project-9a232","public":"uniattend-frontend/dist","ignore":["firebase.json","**/.*","**/node_modules/**"],"rewrites":[{"source":"/api/**","function":{"functionId":"uniattendApi","region":"asia-southeast1"}},{"source":"**","destination":"/index.html"}]}
-}

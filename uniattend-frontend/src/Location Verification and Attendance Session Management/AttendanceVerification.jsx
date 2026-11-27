@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { MapPin, ScanLine } from "lucide-react";
-import QRCode from "qrcode";
-import jsQR from "jsqr";
 import { Badge, Field } from "../User and System Management/FormElements";
 import { api } from "../User and System Management/api";
 import { gps } from "./location";
@@ -15,6 +13,8 @@ function Scanner({ onScan, onError }) {
       timer;
     async function start() {
       try {
+        const { default: jsQR } = await import("jsqr");
+        if (stopped) return;
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: "environment" },
         });
@@ -61,6 +61,7 @@ function Scanner({ onScan, onError }) {
   );
 }
 async function decodeFile(file) {
+  const { default: jsQR } = await import("jsqr");
   const bitmap = await createImageBitmap(file);
   const c = document.createElement("canvas");
   c.width = bitmap.width;
@@ -76,11 +77,17 @@ async function decodeFile(file) {
 export function QRPanel({ session, run }) {
   const [src, setSrc] = useState(""),
     [expires, setExpires] = useState(0);
+  const { id, qrMode = "30" } = session;
   useEffect(() => {
     let alive = true;
+    let timer;
     const refresh = async () => {
       try {
-        const q = await api("qr", { id: session.id });
+        const [q, { default: QRCode }] = await Promise.all([
+          api("qr", { id }),
+          import("qrcode"),
+        ]);
+        const receivedAt = performance.now();
         const image = await QRCode.toDataURL(q.token, {
           width: 300,
           margin: 2,
@@ -88,148 +95,187 @@ export function QRPanel({ session, run }) {
         if (alive) {
           setSrc(image);
           setExpires(q.expires);
+          const delay = q.refreshAfterMs ?? 30_000;
+          timer = setTimeout(refresh, Math.max(100, delay - (performance.now() - receivedAt)));
         }
       } catch (e) {
-        if (alive) run(() => Promise.reject(e));
+        if (alive) {
+          setSrc("");
+          setExpires(0);
+          run(() => Promise.reject(e));
+          timer = setTimeout(refresh, 5000);
+        }
       }
     };
     refresh();
-    const t = setInterval(refresh, 30000);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearTimeout(timer);
     };
-  }, [session.id]);
+  }, [id, qrMode]);
   return (
     <section className="qr-panel">
       <h3>Scan to verify attendance</h3>
       {src && <img src={src} alt="Session attendance QR code" />}
       <p>
-        Refreshes every 30 seconds. Current code expires at{" "}
+        {qrMode === "fixed" ? "Fixed code." : `Refreshes every ${qrMode} seconds.`} Current code expires at{" "}
         {expires ? new Date(expires * 1000).toLocaleTimeString() : "…"}.
       </p>
       <small>Students still need every other enabled check.</small>
     </section>
   );
 }
-export function CheckIn({ s, run, refresh }) {
+export function PasswordPanel({ session }) {
+  const [result, setResult] = useState(null);
+  const [request, setRequest] = useState({ attempt: 0, replaceLegacy: false });
+  useEffect(() => {
+    let alive = true;
+    api("session-password", { id: session.id, replaceLegacy: request.replaceLegacy }).then(
+      (value) => { if (alive) setResult(value); },
+      (error) => {
+        if (alive) setResult({
+          error: error.status === 404 && error.message === "Endpoint not found"
+            ? "The connected backend needs the latest UniAttend version. Restart the local server or update the hosted backend."
+            : error.message,
+        });
+      },
+    );
+    return () => { alive = false; };
+  }, [session.id, request]);
+
+  function loadPassword(replaceLegacy = false) {
+    setResult(null);
+    setRequest((previous) => ({ attempt: previous.attempt + 1, replaceLegacy }));
+  }
+
+  return (
+    <section className="qr-panel">
+      <h3>Attendance password</h3>
+      {!result && <p role="status">Loading password…</p>}
+      {result?.error && (
+        <>
+          <p role="alert">{result.error}</p>
+          <button type="button" className="secondary" onClick={() => loadPassword()}>Retry</button>
+        </>
+      )}
+      {result?.password && <strong className="attendance-password">{result.password}</strong>}
+      {result?.password === null && (
+        <>
+          <p>This session’s original password cannot be displayed. Generating a new one replaces it.</p>
+          <button type="button" className="secondary" onClick={() => loadPassword(true)}>
+            Generate new password
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
+export async function submitCheckIn(session, { password, token } = {}) {
+  const location = session.gps ? await gps() : undefined;
+  await api("checkin", { id: session.id, password, token, location });
+}
+
+export function CheckIn({ s, run, refresh, reviewOnly, busy, onCancel }) {
   const [password, setPassword] = useState(""),
     [token, setToken] = useState(""),
     [scan, setScan] = useState(false),
     [reason, setReason] = useState("");
-  const r = s.records[0];
-  const available = !["Present", "Pending Review", "Excused"].includes(
-    r?.status,
-  );
   return (
-    <section className="panel">
-      <div className="section-heading">
-        <h3>Your attendance</h3>
-        <Badge>{r?.status || "Not marked"}</Badge>
-      </div>
-      {r?.review_note && <p>Lecturer response: {r.review_note}</p>}
-      {available && (
-        <>
-          <p>
-            {s.active
-              ? "Attendance is open. Complete the enabled checks below."
-              : s.ended
-                ? "Class has ended. You may submit a review request within seven days."
-                : "Attendance is closed. Check the class and attendance times."}
-          </p>
-          {s.active && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                run(async () => {
-                  const location = s.gps ? await gps() : undefined;
-                  await api("checkin", { id: s.id, password, token, location });
-                  await refresh();
-                }, "Attendance recorded.");
-              }}
-            >
-              {!!s.qr && (
-                <div className="stack">
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => setScan(!scan)}
-                  >
-                    <ScanLine size={17} />
-                    {scan ? "Stop camera" : "Scan QR code"}
-                  </button>
-                  {scan && (
-                    <Scanner
-                      onScan={(value) => {
-                        setToken(value);
-                        setScan(false);
-                      }}
-                      onError={(e) => {
-                        setScan(false);
-                        run(() => Promise.reject(e));
-                      }}
-                    />
-                  )}
-                  <Field label="Or upload the current QR image">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => {
-                        const f = e.target.files[0];
-                        if (f) run(async () => setToken(await decodeFile(f)));
-                      }}
-                    />
-                  </Field>
-                  {token && (
-                    <Badge>QR captured — submit before it expires</Badge>
-                  )}
-                </div>
+    <div className="attendance-entry">
+      {!reviewOnly && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(async () => {
+              await submitCheckIn(s, { password, token });
+              onCancel();
+              await refresh();
+            });
+          }}
+        >
+          {!!s.qr && (
+            <div className="stack">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setScan(!scan)}
+              >
+                <ScanLine size={17} />
+                {scan ? "Stop camera" : "Scan QR code"}
+              </button>
+              {scan && (
+                <Scanner
+                  onScan={(value) => {
+                    setToken(value);
+                    setScan(false);
+                  }}
+                  onError={(e) => {
+                    setScan(false);
+                    run(() => Promise.reject(e));
+                  }}
+                />
               )}
-              {!!s.pw && (
-                <Field label="Session password">
-                  <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </Field>
-              )}
-              {!!s.gps && (
-                <p>
-                  <MapPin size={16} /> Your current location will be checked
-                  within {s.radius} m of the classroom. Allow location access
-                  when prompted.
-                </p>
-              )}
-              <button disabled={!!s.qr && !token}>Mark attendance</button>
-            </form>
-          )}
-          <details>
-            <summary>Having trouble? Request manual review</summary>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                run(async () => {
-                  await api("review", { id: s.id, reason });
-                  await refresh();
-                }, "Review request sent to your lecturer.");
-              }}
-            >
-              <Field label="Explain why your attendance needs review">
-                <textarea
-                  required
-                  minLength={5}
-                  maxLength={1000}
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
+              <Field label="Or upload the current QR image">
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const f = e.target.files[0];
+                    if (f) run(async () => setToken(await decodeFile(f)));
+                  }}
                 />
               </Field>
-              <button className="secondary">Submit request</button>
-            </form>
-          </details>
-        </>
+              {token && (
+                <Badge>QR captured — submit before it expires</Badge>
+              )}
+            </div>
+          )}
+          {!!s.pw && (
+            <Field label="Session password">
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </Field>
+          )}
+          {!!s.gps && (
+            <p>
+              <MapPin size={16} /> Your current location will be checked
+              within {s.radius} m of the classroom. Allow location access
+              when prompted.
+            </p>
+          )}
+          <button disabled={busy || (!!s.qr && !token)}>Submit attendance</button>
+        </form>
       )}
-    </section>
+      <details open={reviewOnly || undefined}>
+        <summary>Request manual review</summary>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(async () => {
+              await api("review", { id: s.id, reason });
+              onCancel();
+              await refresh();
+            });
+          }}
+        >
+          <Field label="Explain why your attendance needs review">
+            <textarea
+              required
+              minLength={5}
+              maxLength={1000}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </Field>
+          <button className="secondary" disabled={busy}>Submit request</button>
+        </form>
+      </details>
+      <button type="button" className="plain" onClick={onCancel}>Cancel</button>
+    </div>
   );
 }

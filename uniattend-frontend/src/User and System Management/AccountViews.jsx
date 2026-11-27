@@ -65,7 +65,7 @@ export function AccountView({ user, run }) {
           run(async () => {
             await api("password", Object.fromEntries(new FormData(form)));
             form.reset();
-          }, "Password changed in Firebase.");
+          });
         }}
       >
         <Field label="Current password">

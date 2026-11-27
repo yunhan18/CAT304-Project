@@ -15,10 +15,23 @@ export async function apiFetch(path, options = {}) {
     throw e;
   }
   const token = await user.getIdToken();
-  return fetch(base + "/api/" + path, {
+  const request = {
     ...options,
     headers: { ...options.headers, Authorization: "Bearer " + token },
-  });
+  };
+  const isDashboardRead = path === "state" && (!options.method || options.method === "GET");
+  const delays = isDashboardRead ? [0, 250, 500, 1000] : [0];
+  for (const [index, delay] of delays.entries()) {
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    const lastAttempt = index === delays.length - 1;
+    try {
+      const response = await fetch(base + "/api/" + path, request);
+      if (lastAttempt || ![500, 502, 503, 504].includes(response.status)) return response;
+      await response.body?.cancel();
+    } catch (error) {
+      if (lastAttempt || error.name === "AbortError") throw error;
+    }
+  }
 }
 export async function api(path, data) {
   if (path === "login") {

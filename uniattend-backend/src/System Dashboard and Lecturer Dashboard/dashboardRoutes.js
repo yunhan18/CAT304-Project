@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { col } from "../User and System Management/firebase.js";
-import { authorize, publicSession, seconds } from "../Location Verification and Attendance Session Management/attendanceRules.js";
+import { authorize, publicSession, role, seconds } from "../Location Verification and Attendance Session Management/attendanceRules.js";
 import { csvReport } from "./csvReport.js";
 import { registerNotifications } from "./notifications.js";
 import { finalizeSession } from "../Location Verification and Attendance Session Management/finalizeAttendance.js";
@@ -9,10 +9,14 @@ export const dashboardRoutes = Router();
 dashboardRoutes.post("/api/notification-device", registerNotifications);
 
 async function state(u) {
-  const courseDocs = await col("courses").get();
+  const courseQuery = u.role === "lecturer"
+    ? col("courses").where("lecturer_id", "==", u.id)
+    : col("courses");
+  const [courseDocs, reads] = await Promise.all([
+    courseQuery.get(),
+    col("reads").where("student", "==", u.id).get(),
+  ]);
   const courses = [];
-  const sessions = [];
-  const announcements = [];
   for (const doc of courseDocs.docs) {
     const c = { ...doc.data(), code: doc.id };
     try {
@@ -28,20 +32,26 @@ async function state(u) {
           ? c.students.map((r) => ({ id: r.student, name: r.name }))
           : [],
     });
+  }
+  const courseData = await Promise.all(courses.map(async (c) => {
     const [ss, aa] = await Promise.all([
       col("sessions").where("course", "==", c.code).get(),
       col("announcements").where("course", "==", c.code).get(),
     ]);
+    const sessions = [];
     for (const d of ss.docs) {
-      if (u.role === "student" && !d.data().records.some((r) => r.student === u.id))
+      if (u.role === "student" && !d.get("records").some((r) => r.student === u.id))
         continue;
       const s = await finalizeSession(d);
       if (s) sessions.push(publicSession({ ...s, id: d.id }, u));
     }
-    for (const d of aa.docs)
-      announcements.push({ ...d.data(), id: d.id, is_read: false });
-  }
-  const reads = await col("reads").where("student", "==", u.id).get();
+    return {
+      sessions,
+      announcements: aa.docs.map((d) => ({ ...d.data(), id: d.id })),
+    };
+  }));
+  const sessions = courseData.flatMap((c) => c.sessions);
+  const announcements = courseData.flatMap((c) => c.announcements);
   const versions = new Map(
     reads.docs.map((d) => [d.data().announcement, d.data().version]),
   );
@@ -65,6 +75,7 @@ dashboardRoutes.get("/api/state", async (req, res, next) => {
 });
 dashboardRoutes.get("/api/export", async (req, res, next) => {
   try {
+    role(req.user, "lecturer");
     const st = await state(req.user);
     res
       .type("text/csv")

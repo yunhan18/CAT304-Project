@@ -119,11 +119,15 @@ textarea {
   height: 39px;
 }
 .app-shell {
+  --menu-width: 238px;
   display: flex;
   min-height: 100vh;
 }
+.app-shell.menu-collapsed {
+  --menu-width: 68px;
+}
 aside {
-  width: 238px;
+  width: var(--menu-width);
   position: fixed;
   inset: 0 auto 0 0;
   background: white;
@@ -131,6 +135,36 @@ aside {
   border-right: 1px solid #e9eaf1;
   display: flex;
   flex-direction: column;
+}
+.sidebar-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+button.menu-toggle {
+  flex: 0 0 auto;
+  padding: 5px;
+}
+.menu-collapsed aside {
+  padding-inline: 10px;
+}
+.menu-collapsed .sidebar-heading {
+  flex-direction: column;
+  gap: 12px;
+}
+.menu-collapsed .brand span,
+.menu-collapsed .portal-label,
+.menu-collapsed .menu-label,
+.menu-collapsed .sidebar-bottom {
+  display: none;
+}
+.menu-collapsed nav {
+  margin-top: 24px;
+}
+.menu-collapsed nav button {
+  justify-content: center;
+  padding-inline: 0;
 }
 .portal-label {
   margin: 40px 10px 15px;
@@ -170,9 +204,9 @@ nav button.active {
   font-weight: 700;
 }
 .workspace {
-  margin-left: 238px;
+  margin-left: var(--menu-width);
   padding: 38px 42px;
-  width: calc(100% - 238px);
+  width: calc(100% - var(--menu-width));
   max-width: 1700px;
 }
 header {
@@ -226,6 +260,10 @@ header h1 {
 }
 .toolbar button {
   margin-top: 20px;
+}
+.toolbar .schedule-class {
+  margin-left: auto;
+  white-space: nowrap;
 }
 .stats {
   display: grid;
@@ -317,6 +355,37 @@ header h1 {
   padding: 15px 0;
   border-bottom: 1px solid #eee;
 }
+.attendance-report .section-heading,
+.attendance-report .actions {
+  flex-wrap: wrap;
+}
+.report-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 0 16px;
+  margin-top: 12px;
+}
+.report-caption {
+  color: #605972;
+  font-size: 0.875rem;
+}
+.report-rate {
+  display: inline-block;
+  white-space: nowrap;
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-weight: 600;
+  background: #f1eff5;
+  color: #514962;
+}
+.report-rate-below {
+  background: #fbeaea;
+  color: #922e3b;
+}
+.report-rate-met {
+  background: #e6f6ed;
+  color: #216047;
+}
 .badge {
   display: inline-block;
   border-radius: 6px;
@@ -389,6 +458,12 @@ header h1 {
   height: 17px;
   accent-color: #7964da;
 }
+.attendance-settings-heading {
+  flex-wrap: wrap;
+}
+.attendance-settings-heading .check {
+  margin: 0 0 0 auto;
+}
 .muted {
   color: #9c9caf;
 }
@@ -412,8 +487,8 @@ header h1 {
 }
 .notice {
   padding: 15px 20px;
-  background: #eaf6ed;
-  color: #31744b;
+  background: #ffe9eb;
+  color: #9b3e4b;
   border-radius: 10px;
   display: flex;
   align-items: center;
@@ -422,10 +497,6 @@ header h1 {
   margin-bottom: 20px;
   position: relative;
   z-index: 10;
-}
-.notice.error {
-  background: #ffe9eb;
-  color: #9b3e4b;
 }
 .busy {
   position: fixed;
@@ -439,6 +510,45 @@ header h1 {
 }
 .table-wrap {
   overflow-x: auto;
+}
+.attendance-week {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  text-align: center;
+}
+.attendance-week button {
+  padding: 7px 10px;
+}
+.weekly-attendance .attendance-review {
+  display: block;
+}
+.attendance-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.75em;
+}
+.attendance-status button.attendance-status-link {
+  color: #62626c;
+}
+.attendance-status button.attendance-edit-link {
+  color: #175ac4;
+}
+.attendance-entry {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.weekly-attendance-summary {
+  margin-top: 14px;
+  color: #000;
+}
+.weekly-attendance-summary p {
+  margin: 4px 0;
+  color: inherit;
 }
 table {
   width: 100%;
@@ -476,6 +586,13 @@ td small {
   border-radius: 12px;
   text-align: center;
   padding: 25px;
+}
+.attendance-password {
+  display: block;
+  font-family: monospace;
+  font-size: clamp(1.75rem, 6vw, 3rem);
+  letter-spacing: 0.15em;
+  overflow-wrap: anywhere;
 }
 .qr-panel img {
   max-width: 100%;
@@ -558,13 +675,21 @@ footer {
   width: 100%;
 }
 @media (max-width: 1000px) {
+  .app-shell {
+    --menu-width: 190px;
+  }
   aside {
-    width: 190px;
     padding: 24px 14px;
   }
+  .sidebar-heading .brand {
+    font-size: 18px;
+    gap: 7px;
+  }
+  .sidebar-heading .brand svg {
+    width: 33px;
+    height: 33px;
+  }
   .workspace {
-    margin-left: 190px;
-    width: calc(100% - 190px);
     padding: 28px 22px;
   }
   .stats {
@@ -579,6 +704,18 @@ footer {
   }
   .app-shell {
     display: block;
+  }
+  .menu-collapsed aside {
+    padding-inline: 18px;
+  }
+  .menu-collapsed .sidebar-heading {
+    flex-direction: row;
+  }
+  .menu-collapsed .brand span {
+    display: inline;
+  }
+  .menu-collapsed nav {
+    display: none;
   }
   nav {
     display: flex;
@@ -604,6 +741,12 @@ footer {
   .toolbar .field {
     min-width: 0;
     flex: 1;
+  }
+  .toolbar:has(.schedule-class) {
+    flex-wrap: wrap;
+  }
+  .toolbar:has(.schedule-class) .field {
+    min-width: min(100%, 150px);
   }
   .date {
     display: none;

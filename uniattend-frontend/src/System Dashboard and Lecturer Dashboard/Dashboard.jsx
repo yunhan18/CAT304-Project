@@ -9,15 +9,19 @@ import {
   LogOut,
   Settings,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Clock,
 } from "lucide-react";
 import "./Connected.css";
 import { Badge, Field } from "../User and System Management/FormElements";
-import { CheckIn, QRPanel } from "../Location Verification and Attendance Session Management/AttendanceVerification";
+import { PasswordPanel, QRPanel } from "../Location Verification and Attendance Session Management/AttendanceVerification";
 import { RecordRow, SessionForm } from "../Location Verification and Attendance Session Management/SessionManagement";
-import { api, apiFetch } from "../User and System Management/api";
+import { api } from "../User and System Management/api";
 import { campusDate, when } from "../User and System Management/campusTime";
 import Timetable from "./Timetable";
+import WeeklyAttendance from "./WeeklyAttendance";
+import AttendanceReport from "./AttendanceReport";
 import { enableNotifications, listenForNotifications, notificationsAvailable } from "./notifications";
 import { AccountView, SignInView } from "../User and System Management/AccountViews";
 
@@ -25,6 +29,7 @@ export default function Dashboard() {
   const [data, setData] = useState(null),
     [loading, setLoading] = useState(true),
     [page, setPage] = useState("Overview"),
+    [menuCollapsed, setMenuCollapsed] = useState(false),
     [course, setCourse] = useState(""),
     [selected, setSelected] = useState(null),
     [edit, setEdit] = useState(null),
@@ -34,6 +39,10 @@ export default function Dashboard() {
     [announcement, setAnnouncement] = useState(null);
   const inFlight = useRef(false);
   const sessionVersion = useRef(0);
+  const lecturerDetails = useRef(null);
+  useEffect(() => {
+    lecturerDetails.current?.scrollIntoView({ block: "nearest" });
+  }, [page, selected]);
   async function refresh() {
     const version = sessionVersion.current;
     try {
@@ -47,32 +56,45 @@ export default function Dashboard() {
       setLoading(false);
     }
   }
-  async function run(fn, message) {
+  async function run(fn) {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setNotice(null);
     try {
-      const result = await fn();
-      if (message) setNotice({ text: typeof message === "function" ? message(result) : message });
+      await fn();
     } catch (e) {
-      setNotice({ text: e.message, error: true });
+      setNotice(e.message);
     } finally {
       setBusy(false);
       inFlight.current = false;
     }
   }
   useEffect(() => {
-    refresh().catch((e) => setNotice({ text: e.message, error: true }));
+    refresh().catch((e) => setNotice(e.message));
     const t = setInterval(
       () =>
         refresh().catch((e) =>
-          setNotice({ text: "Connection lost: " + e.message, error: true }),
+          setNotice("Connection lost: " + e.message),
         ),
       15000,
     );
     return () => clearInterval(t);
   }, []);
+  useEffect(() => {
+    if (!data) return;
+    const nextClose = data.sessions.reduce((nearest, session) => {
+      const closes = Date.parse(`${session.date}T${session.closes}:00+08:00`) / 1000;
+      return !session.attendanceClosed && closes > data.serverTime
+        ? Math.min(nearest, closes)
+        : nearest;
+    }, Infinity);
+    const delay = Math.ceil((nextClose - data.serverTime) * 1000);
+    // The regular poll will reschedule deadlines farther away.
+    if (delay > 15000 || !Number.isFinite(delay)) return;
+    const timer = setTimeout(() => refresh().catch(() => {}), delay);
+    return () => clearTimeout(timer);
+  }, [data]);
   const studentId = data?.user.role === "student" ? data.user.id : null;
   useEffect(() => {
     if (!studentId || !notificationsAvailable) return;
@@ -90,7 +112,7 @@ export default function Dashboard() {
   const teacher = data?.user.role === "lecturer",
     courses = data?.courses || [],
     sessions = (data?.sessions || []).filter(
-      (s) => !course || s.course === course,
+      (s) => (teacher && page === "Overview") || !course || s.course === course,
     ),
     chosen = data?.sessions.find((s) => s.id === selected);
   const complete = sessions.filter((s) => s.attendanceClosed ?? s.ended),
@@ -113,11 +135,8 @@ export default function Dashboard() {
     navigate("Attendance");
   };
   const banner = notice && (
-    <div
-      role={notice.error ? "alert" : "status"}
-      className={"notice " + (notice.error ? "error" : "")}
-    >
-      {notice.text}
+    <div role="alert" className="notice">
+      {notice}
       <button className="plain" onClick={() => setNotice(null)}>
         Dismiss
       </button>
@@ -152,30 +171,39 @@ export default function Dashboard() {
   const nav = [
     ["Overview", LayoutDashboard],
     ["Timetable", CalendarDays],
-    ...(teacher ? [["Class Management", Settings]] : []),
     ["Attendance", ClipboardCheck],
     ["Announcements", Megaphone],
-    ["Reports", BarChart3],
+    ...(teacher ? [["Reports", BarChart3]] : []),
     ["Account", Settings],
   ];
   return (
-    <div className="app-shell">
+    <div className={menuCollapsed ? "app-shell menu-collapsed" : "app-shell"}>
       <aside>
-        <div className="brand">
-          <GraduationCap /> UniAttend
+        <div className="sidebar-heading">
+          <div className="brand" aria-label="UniAttend">
+            <GraduationCap /> <span>UniAttend</span>
+          </div>
+          <button type="button" className="secondary menu-toggle"
+            aria-expanded={!menuCollapsed} aria-controls="portal-menu"
+            aria-label={menuCollapsed ? "Expand menu" : "Collapse menu"}
+            onClick={() => setMenuCollapsed((collapsed) => !collapsed)}>
+            {menuCollapsed ? <ChevronsRight size={18} /> : <ChevronsLeft size={18} />}
+          </button>
         </div>
         <small className="portal-label">
           {teacher ? "LECTURER" : "STUDENT"} PORTAL
         </small>
-        <nav>
+        <nav id="portal-menu" aria-label="Portal menu">
           {nav.map(([p, Icon]) => (
             <button
               key={p}
               className={page === p ? "active" : ""}
+              aria-label={p}
+              title={menuCollapsed ? p : undefined}
               onClick={() => navigate(p)}
             >
               <Icon size={19} />
-              {p}
+              <span className="menu-label">{p}</span>
               {p === "Announcements" &&
                 data.announcements.some((a) => !a.is_read) && (
                   <span className="dot" />
@@ -198,13 +226,7 @@ export default function Dashboard() {
       <main className="workspace">
         <header>
           <div>
-            <small>SEMESTER 1 · ACADEMIC PORTAL</small>
             <h1>{page === "Overview" ? `Hello, ${data.user.name}` : page}</h1>
-            <p>
-              {page === "Overview"
-                ? "Stay connected to your classes and keep attendance on track."
-                : "Manage your academic day with UniAttend."}
-            </p>
           </div>
           <div className="header-actions">
             <div className="date">
@@ -237,7 +259,8 @@ export default function Dashboard() {
             Saving / checking…
           </div>
         )}
-        {page !== "Account" && page !== "Timetable" && (
+        {page !== "Account" && page !== "Timetable" && page !== "Reports" &&
+          (!teacher || page !== "Overview") && (
           <div className="toolbar">
             <Field label="Course">
               <select
@@ -260,11 +283,16 @@ export default function Dashboard() {
             <button className="secondary" onClick={() => run(refresh)}>
               Refresh
             </button>
+            {teacher && page === "Attendance" && (
+              <button type="button" className="schedule-class" onClick={() => setEdit({})}>
+                + Schedule class
+              </button>
+            )}
           </div>
         )}
         {page === "Overview" && (
           <>
-            <div className="stats">
+            {!teacher && <div className="stats">
               {[
                 ["Courses", courses.length],
                 ["Attendance rate", rate === null ? "—" : rate + "%"],
@@ -276,7 +304,7 @@ export default function Dashboard() {
                   <strong>{v}</strong>
                 </section>
               ))}
-            </div>
+            </div>}
             <div className="section-heading">
               <h2>
                 {teacher ? "Your teaching courses" : "Your registered courses"}
@@ -285,7 +313,7 @@ export default function Dashboard() {
             </div>
             <div className="course-grid">
               {courses
-                .filter((c) => !course || c.code === course)
+                .filter((c) => teacher || !course || c.code === course)
                 .map((c, i) => (
                   <button
                     className={"course-card accent-" + (i % 4)}
@@ -318,6 +346,7 @@ export default function Dashboard() {
                     className="session-row"
                     key={s.id}
                     onClick={() => {
+                      if (teacher) setCourse(s.course);
                       setSelected(s.id);
                       setPage("Attendance");
                     }}
@@ -338,7 +367,7 @@ export default function Dashboard() {
             <section className="panel">
               <h2>Latest announcements</h2>
               {data.announcements
-                .filter((a) => !course || a.course === course)
+                .filter((a) => teacher || !course || a.course === course)
                 .slice(0, 3)
                 .map((a) => (
                   <article key={a.id}>
@@ -362,170 +391,108 @@ export default function Dashboard() {
             }}
           />
         )}
-        {["Class Management", "Attendance"].includes(page) && (
-          <>
-            <div className="section-heading">
-              <h2>
-                {course
-                  ? `${course} · ${courses.find((c) => c.code === course)?.name}`
-                  : "Class sessions"}
-              </h2>
-              {teacher && (
-                <button onClick={() => setEdit({})}>+ Schedule class</button>
+        {page === "Attendance" && (
+          <WeeklyAttendance courses={courses} sessions={sessions} selected={chosen}
+            onSelect={setSelected} lecturer={teacher}
+            onEdit={(id) => setEdit(sessions.find((s) => s.id === id))}
+            run={run} refresh={refresh} busy={busy} />
+        )}
+        {teacher && page === "Attendance" && chosen && (
+          <div id="lecturer-attendance-details" ref={lecturerDetails}>
+            <button className="plain" onClick={() => setSelected(null)}>
+              Close class details
+            </button>
+            <section className="panel">
+              <div className="section-heading">
+                <div>
+                  <Badge>{chosen.course}</Badge>
+                  <h2>{when(chosen)}</h2>
+                  <p>
+                    {chosen.room} · Attendance window: {chosen.opens}–
+                    {chosen.closes}
+                  </p>
+                </div>
+                <Badge>
+                  {chosen.active
+                    ? "Open"
+                    : chosen.enabled && !chosen.attendanceClosed
+                      ? "Scheduled"
+                      : "Closed"}
+                </Badge>
+              </div>
+              <div className="chips">
+                <Badge>{chosen.qr ? "QR required" : "QR off"}</Badge>
+                <Badge>
+                  {chosen.gps ? "Location required" : "Location off"}
+                </Badge>
+                <Badge>
+                  {chosen.pw ? "Password required" : "Password off"}
+                </Badge>
+              </div>
+              {Date.now() < Date.parse(`${chosen.date}T${chosen.closes}:00+08:00`) && (
+                <div className="actions">
+                  <button
+                    onClick={() =>
+                      run(
+                        async () => {
+                          await api("toggle", {
+                            id: chosen.id,
+                            enabled: !chosen.enabled,
+                          });
+                          await refresh();
+                        },
+                      )
+                    }
+                  >
+                    {chosen.enabled
+                      ? "Close attendance"
+                      : "Enable attendance"}
+                  </button>
+                </div>
               )}
-            </div>
-            {course && (
-              <p>
-                {courses.find((c) => c.code === course)?.description} ·{" "}
-                {courses.find((c) => c.code === course)?.lecturer}
-              </p>
-            )}
-            {!chosen && (
+              {!edit && !!chosen.qr && chosen.active && (
+                <QRPanel
+                  key={chosen.id + chosen.enabled}
+                  session={chosen}
+                  run={run}
+                />
+              )}
+              {!edit && !!chosen.pw && chosen.active && (
+                <PasswordPanel key={chosen.id} session={chosen} />
+              )}
+            </section>
               <section className="panel">
-                {sessions
-                  .slice()
-                  .sort((a, b) =>
-                    (b.date + b.start).localeCompare(a.date + a.start),
-                  )
-                  .map((s) => (
-                    <button
-                      className="session-row"
-                      key={s.id}
-                      onClick={() => setSelected(s.id)}
-                    >
-                      <div>
-                        <strong>
-                          {s.course} · {s.room}
-                        </strong>
-                        <small>
-                          {when(s)} · Attendance {s.opens}–{s.closes}
-                        </small>
-                      </div>
-                      <div>
-                        <Badge>
-                          {s.active ? "Open" : s.ended ? "Ended" : "Closed"}
-                        </Badge>
-                        {!teacher && <Badge>{s.records[0]?.status}</Badge>}
-                        <ChevronRight size={18} />
-                      </div>
-                    </button>
-                  ))}
-                {!sessions.length && <p>No sessions for this course.</p>}
+                <h2>Student roster & manual reviews</h2>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Student</th>
+                        <th>Attendance / request</th>
+                        <th>Review or correct</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {chosen.records.map((r) => (
+                        <RecordRow
+                          key={r.student}
+                          r={r}
+                          s={chosen}
+                          run={run}
+                          refresh={refresh}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </section>
-            )}
-            {chosen && (
-              <>
-                <button className="plain" onClick={() => setSelected(null)}>
-                  ← All sessions
-                </button>
-                <section className="panel">
-                  <div className="section-heading">
-                    <div>
-                      <Badge>{chosen.course}</Badge>
-                      <h2>{when(chosen)}</h2>
-                      <p>
-                        {chosen.room} · Attendance window: {chosen.opens}–
-                        {chosen.closes}
-                      </p>
-                    </div>
-                    <Badge>
-                      {chosen.active
-                        ? "Open"
-                        : chosen.ended
-                          ? "Ended"
-                          : "Closed"}
-                    </Badge>
-                  </div>
-                  <div className="chips">
-                    <Badge>{chosen.qr ? "QR required" : "QR off"}</Badge>
-                    <Badge>
-                      {chosen.gps ? "Location required" : "Location off"}
-                    </Badge>
-                    <Badge>
-                      {chosen.pw ? "Password required" : "Password off"}
-                    </Badge>
-                  </div>
-                  {teacher && !chosen.ended && (
-                    <div className="actions">
-                      <button
-                        className="secondary"
-                        onClick={() => setEdit(chosen)}
-                      >
-                        Edit settings
-                      </button>
-                      <button
-                        onClick={() =>
-                          run(
-                            async () => {
-                              await api("toggle", {
-                                id: chosen.id,
-                                enabled: !chosen.enabled,
-                              });
-                              await refresh();
-                            },
-                            chosen.enabled
-                              ? "Attendance disabled."
-                              : "Attendance enabled for the configured time window.",
-                          )
-                        }
-                      >
-                        {chosen.enabled
-                          ? "Close attendance"
-                          : "Enable attendance"}
-                      </button>
-                    </div>
-                  )}
-                  {teacher && !!chosen.qr && chosen.active && (
-                    <QRPanel
-                      key={chosen.id + chosen.enabled}
-                      session={chosen}
-                      run={run}
-                    />
-                  )}
-                </section>
-                {teacher ? (
-                  <section className="panel">
-                    <h2>Student roster & manual reviews</h2>
-                    <div className="table-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Student</th>
-                            <th>Attendance / request</th>
-                            <th>Review or correct</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {chosen.records.map((r) => (
-                            <RecordRow
-                              key={r.student}
-                              r={r}
-                              s={chosen}
-                              run={run}
-                              refresh={refresh}
-                            />
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </section>
-                ) : (
-                  <CheckIn
-                    key={chosen.id}
-                    s={chosen}
-                    run={run}
-                    refresh={refresh}
-                  />
-                )}
-              </>
-            )}
-          </>
+          </div>
         )}
         {page === "Announcements" && (
           <>
             {!teacher && notificationsAvailable && (
               <button className="secondary" disabled={busy}
-                onClick={() => run(enableNotifications, "Class notifications enabled on this browser.")}>
+                onClick={() => run(enableNotifications)}>
                 Enable browser notifications
               </button>
             )}
@@ -549,7 +516,7 @@ export default function Dashboard() {
                       setAnnouncement(null);
                       form.reset();
                       await refresh();
-                    }, "Announcement published.");
+                    });
                   }}
                   key={announcement?.id || "new"}
                 >
@@ -651,89 +618,10 @@ export default function Dashboard() {
               ))}
           </>
         )}
-        {page === "Reports" && (
-          <>
-            <div className="stats">
-              {[
-                ["Present", present],
-                ["Absent", absent],
-                ["Pending review", pending],
-                ["Attendance rate", rate === null ? "—" : rate + "%"],
-              ].map(([k, v]) => (
-                <section className="stat" key={k}>
-                  <small>{k}</small>
-                  <strong>{v}</strong>
-                </section>
-              ))}
-            </div>
-            <section className="panel">
-              <h2>Attendance summary</h2>
-              <p>
-                Rates use closed attendance windows: present ÷ (present + absent).
-                Pending reviews and excused records are excluded. Unmarked records
-                become absent when the attendance window ends.
-              </p>
-              <div className="actions">
-                <button
-                  onClick={() =>
-                    run(async () => {
-                      const r = await apiFetch(
-                        "export?course=" + encodeURIComponent(course),
-                      );
-                      if (!r.ok)
-                        throw new Error("Export failed. Please sign in again.");
-                      const url = URL.createObjectURL(await r.blob());
-                      const a = document.createElement("a");
-                      a.href = url;
-                      a.download = `attendance-${course || "all"}-${campusDate()}.csv`;
-                      a.click();
-                      setTimeout(() => URL.revokeObjectURL(url), 1000);
-                    })
-                  }
-                >
-                  Export CSV
-                </button>
-                <button className="secondary" onClick={() => window.print()}>
-                  Print / Save PDF
-                </button>
-              </div>
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Course</th>
-                      <th>Date</th>
-                      <th>Student</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sessions.flatMap((s) =>
-                      s.records.map((r) => (
-                        <tr key={s.id + r.student}>
-                          <td>{s.course}</td>
-                          <td>
-                            {s.date} {s.start}
-                          </td>
-                          <td>
-                            {r.name} · {r.student}
-                          </td>
-                          <td>
-                            <Badge>{r.status}</Badge>
-                          </td>
-                        </tr>
-                      )),
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </>
+        {teacher && page === "Reports" && (
+          <AttendanceReport courses={courses} sessions={data.sessions} />
         )}
         {page === "Account" && <AccountView user={data.user} run={run} />}
-        <footer>
-          UniAttend · Connected attendance portal · Refreshes every 15 seconds
-        </footer>
       </main>
       {edit && (
         <SessionForm
@@ -744,8 +632,8 @@ export default function Dashboard() {
             if (!edit.id) {
               setCourse("");
               setPage("Attendance");
-              setSelected(id);
             }
+            setSelected(id);
             setEdit(null);
           }}
           feedback={banner}

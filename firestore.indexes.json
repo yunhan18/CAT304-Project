@@ -1,1 +1,0 @@
-{"indexes":[],"fieldOverrides":[{"collectionGroup":"uniattendSessions","fieldPath":"records","indexes":[]},{"collectionGroup":"uniattendSessions","fieldPath":"qr_secret","indexes":[]},{"collectionGroup":"uniattendSessions","fieldPath":"password_hash","indexes":[]},{"collectionGroup":"uniattendCourses","fieldPath":"students","indexes":[]}]}
