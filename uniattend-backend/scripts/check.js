@@ -4,7 +4,7 @@ try {
   const users = await col("users").limit(1).get();
   console.log(`Connected to Firebase project: ${projectId}`);
   console.log(
-    `Authentication Admin access: OK; Firestore access: OK; UniAttend profiles: ${users.empty ? "none — run npm run seed" : "present"}`,
+    `Authentication Admin access: OK; Firestore access: OK; UniAttend profiles: ${users.empty ? "none yet — see README for setup" : "present"}`,
   );
 } catch (e) {
   console.error("Firebase connection check failed:", e.code || "", e.message);

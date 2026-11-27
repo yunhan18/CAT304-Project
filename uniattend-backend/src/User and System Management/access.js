@@ -7,7 +7,7 @@ export function configureAccess(app) {
   const allowed = new Set(
     (
       process.env.ALLOWED_ORIGINS ||
-      "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,https://cat304-project-9a232.web.app,https://cat304-project-9a232.firebaseapp.com"
+      "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:5175,http://127.0.0.1:5175,https://cat304-project-9a232.web.app,https://cat304-project-9a232.firebaseapp.com"
     )
       .split(",")
       .map((x) => x.trim()),

@@ -3,7 +3,7 @@ import { api } from "../User and System Management/api";
 
 const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY;
 export const notificationsAvailable = Boolean(
-  vapidKey && import.meta.env.VITE_USE_FIREBASE_EMULATORS !== "true" && "Notification" in window,
+  vapidKey && "Notification" in window,
 );
 
 export async function enableNotifications() {

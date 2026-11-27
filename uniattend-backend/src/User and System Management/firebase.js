@@ -3,22 +3,14 @@ import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 export const projectId =
   process.env.FIREBASE_PROJECT_ID || "cat304-project-9a232";
-// Production uses ADC (a local credential file or the deployed service identity).
-// Both emulator hosts must be explicitly set to use the emulator mode.
-const emulator = Boolean(
-  process.env.FIRESTORE_EMULATOR_HOST &&
-  process.env.FIREBASE_AUTH_EMULATOR_HOST,
-);
-if (
-  Boolean(process.env.FIRESTORE_EMULATOR_HOST) !==
-  Boolean(process.env.FIREBASE_AUTH_EMULATOR_HOST)
-)
-  throw new Error("Set BOTH emulator hosts, or neither.");
+if (process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+  throw new Error("Remove the Firebase emulator host settings before starting cloud mode.");
+}
 const app =
   getApps()[0] ||
   initializeApp({
     projectId,
-    ...(emulator ? {} : { credential: applicationDefault() }),
+    credential: applicationDefault(),
   });
 export const auth = getAuth(app);
 export const db = getFirestore(app);

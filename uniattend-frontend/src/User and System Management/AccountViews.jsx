@@ -46,24 +46,6 @@ export function SignInView({ banner, busy, login, setLogin, onSubmit }) {
           </Field>
           <button disabled={busy}>Sign in</button>
         </form>
-        <details>
-          <summary>Demo accounts</summary>
-          <p>
-            Lecturer: lecturer1@uniattend.test
-            <br />
-            Password: Lecturer123!
-          </p>
-          <p>
-            Student: st007@uniattend.test
-            <br />
-            Password: Student123!
-          </p>
-          <small>
-            Demo accounts must first be created with the seed command. Use
-            separate browser profiles to test both roles at once. More
-            accounts are listed in README.
-          </small>
-        </details>
       </section>
     </main>
   );

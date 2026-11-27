@@ -4,25 +4,22 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=20.11.0"
   },
   "workspaces": [
     "uniattend-backend",
     "uniattend-frontend"
   ],
   "scripts": {
-    "dev": "dotenv -e .env -- concurrently --kill-others --names firebase,backend,frontend \"npm:dev:firebase\" \"npm:dev:backend\" \"npm:dev:frontend\"",
-    "dev:firebase": "firebase emulators:start --only auth,firestore --project demo-uniattend",
-    "dev:backend": "cross-env FIREBASE_PROJECT_ID=demo-uniattend FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8081 PORT=8000 npm run dev:backend:wait-and-start",
-    "dev:backend:wait-and-start": "wait-on tcp:127.0.0.1:9099 tcp:127.0.0.1:8081 && npm run dev:backend:seed-and-start",
-    "dev:backend:seed-and-start": "npm run seed --workspace=uniattend-backend && npm run start --workspace=uniattend-backend",
-    "dev:frontend": "wait-on http-get://127.0.0.1:8000/api/health && cross-env VITE_USE_FIREBASE_EMULATORS=true npm run dev --workspace=uniattend-frontend"
+    "dev": "cross-env FIREBASE_PROJECT_ID=cat304-project-9a232 PORT=8001 VITE_DEV_PORT=5175 VITE_API_PROXY_TARGET=http://127.0.0.1:8001 node scripts/dev.js",
+    "dev:app": "npm --silent run check --workspace=uniattend-backend && concurrently --kill-others --names backend,frontend \"npm --silent run start --workspace=uniattend-backend\" \"npm --silent run dev:frontend\"",
+    "dev:frontend": "node scripts/wait-for-backend.js && npm --silent run dev --workspace=uniattend-frontend"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
     "cross-env": "^7.0.3",
     "dotenv-cli": "^8.0.0",
-    "firebase-tools": "^15.37.0",
+    "firebase-admin": "13.10.0",
     "wait-on": "^8.0.4"
   }
 }

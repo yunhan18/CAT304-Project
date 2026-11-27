@@ -3,7 +3,7 @@ import { getMessaging } from "firebase-admin/messaging";
 import { col } from "../User and System Management/firebase.js";
 import { requireValue, role } from "../Location Verification and Attendance Session Management/attendanceRules.js";
 
-const enabled = process.env.FCM_ENABLED === "true" && !process.env.FIRESTORE_EMULATOR_HOST;
+const enabled = process.env.FCM_ENABLED === "true";
 
 export async function registerNotifications(req, res, next) {
   try {

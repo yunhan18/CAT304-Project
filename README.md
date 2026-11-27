@@ -1,4 +1,6 @@
-# Run UniAttend locally
+# UniAttend
+
+UniAttend uses Cloud Firestore in `cat304-project-9a232` for courses, profiles, class sessions, attendance, and announcements. The React dashboard reads and updates that data through the Express API. Firebase Authentication handles sign-in.
 
 ## Code folders
 
@@ -12,43 +14,33 @@ Open `src` inside either `uniattend-frontend` or `uniattend-backend`. Both use t
 
 The frontend `src` contains the three feature folders and `main.jsx`. Shared UI components, campus time helpers, and base styles live in User and System Management. Dashboard styles live with the dashboard. The backend starts through `src/server.js` locally or `src/functions.js` on Firebase.
 
-## Local startup
+## Cloud startup
 
-1. Install Node.js 22+ and Java 21+.
-2. Open PowerShell in the project root (`CAT304-Project`). To override the local defaults, copy `.env.example` to `.env`:
+Requires Node.js 20.11.0 or later.
+
+1. In the Firebase console, open **`cat304-project-9a232` → Project settings → Service accounts → Firebase Admin SDK**. Click **Generate new private key** and save the downloaded JSON outside the project folder. If you already have a key for this project, use that file.
+2. Open PowerShell in the `CAT304-Project` folder. Replace the example path with the actual path to your downloaded key. Then install the project dependencies.
+
    ```powershell
-   Copy-Item .env.example .env
-   ```
-3. Install the project packages:
-   ```powershell
+   $env:GOOGLE_APPLICATION_CREDENTIALS = "C:/Users/your-name/Downloads/your-firebase-admin-key.json"
    npm install
    ```
-4. Start the Firebase emulators, backend, and frontend:
+
+3. In the same PowerShell window, start UniAttend.
+
    ```powershell
    npm run dev
    ```
-5. Open http://localhost:5174.
+4. Wait for the Firebase connection check to pass, then Ctrl+click [http://localhost:5175/](http://localhost:5175/). Sign in with a Firebase Authentication account linked to a Firestore profile and course. Keep PowerShell running while you use the app. Press Ctrl+C to stop it.
 
-The local stack uses the `demo-uniattend` Firebase emulators. The backend seeds demo data on startup, and you can inspect the Firestore documents at http://127.0.0.1:4000/firestore. The emulator data is temporary.
+To keep the key path across terminal sessions, set `GOOGLE_APPLICATION_CREDENTIALS` in the git-ignored `uniattend-backend/.env`. For a new database, follow [FIRESTORE_SETUP.md](FIRESTORE_SETUP.md).
 
-| Role | Demo email | Demo password |
-| --- | --- | --- |
-| Lecturer | lecturer1@uniattend.test | Lecturer123! |
-| Student | st007@uniattend.test | Student123! |
+## Attendance
 
 In Class Management, schedule a class and set its attendance window in Malaysia time. Enable the session password or QR code and turn on GPS only if needed. Password mode generates a six-character code when you save. Share that code with students upon opening attendance. The class settings can generate a replacement. For a QR check-in, the lecturer opens the class and displays its code. The student selects the same class under Attendance, scans the code and submits the check-in. A student can request manual review from the class page, and the lecturer can resolve it from the roster. Reports supports CSV and the browser's Print / Save PDF dialog.
-
-## Run against Cloud Firestore
-
-1. In Firebase project `cat304-project-9a232`, create the default Firestore database and enable Email/Password for the existing account flow. The Auth accounts need matching Firestore user profiles and course memberships.
-2. Copy `uniattend-backend/.env.example` to `uniattend-backend/.env`. In that file, point `GOOGLE_APPLICATION_CREDENTIALS` to an authorized service-account JSON outside the repository, or use existing Application Default Credentials. Leave both emulator hosts unset.
-3. Run `npm run check --workspace=uniattend-backend` to verify the connection.
-4. In separate terminals, run `npm run start --workspace=uniattend-backend` and `npm run dev --workspace=uniattend-frontend`. Leave `VITE_USE_FIREBASE_EMULATORS` unset or set it to `false` in the frontend environment. Open http://localhost:5174.
-
-The React frontend reads Firestore data through the Node.js/Express API. The API checks course access before returning dashboard or attendance records.
 
 ## Browser push notifications
 
 For live Firebase, configure a Web Push key pair in the Firebase console under Cloud Messaging. Set the public key as `VITE_FIREBASE_VAPID_KEY` in `uniattend-frontend/.env` and set `FCM_ENABLED=true` for the backend. The backend service account needs permission to send FCM messages. Restart the backend and rebuild the frontend after changing these settings. Students can opt in from Announcements on HTTPS or localhost.
 
-Announcements and reminders are always saved in Firestore. The local emulator supports the in-app feed and read receipts. Live FCM delivers a generic notification to opted-in students in the course.
+Announcements and reminders are saved in Firestore. FCM delivers a generic notification to opted-in students in the course.

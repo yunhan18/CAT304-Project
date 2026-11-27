@@ -1,7 +1,6 @@
 import { initializeApp } from "firebase/app";
 import {
   getAuth,
-  connectAuthEmulator,
   browserSessionPersistence,
   setPersistence,
   signInWithEmailAndPassword,
@@ -20,15 +19,8 @@ export const firebaseConfig = {
   appId: "1:744850349499:web:bb83ef7a6bfd845b14389e",
   measurementId: "G-RFHZHH5MM9",
 };
-const useEmulators =
-  import.meta.env.DEV && import.meta.env.VITE_USE_FIREBASE_EMULATORS === "true";
-export const firebaseApp = initializeApp(
-  useEmulators
-    ? { ...firebaseConfig, projectId: "demo-uniattend" }
-    : firebaseConfig,
-);
+export const firebaseApp = initializeApp(firebaseConfig);
 export const auth = getAuth(firebaseApp);
-if (useEmulators) connectAuthEmulator(auth, "http://127.0.0.1:9099");
 const persistenceReady = setPersistence(auth, browserSessionPersistence);
 export const authReady = Promise.all([auth.authStateReady(), persistenceReady]);
 export async function loginFirebase({ email, password }) {
