@@ -175,44 +175,44 @@ export function SessionForm({
                   </select>
                 </Field>
               )}
+              {k === "gps" && v.gps && (
+                <>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() =>
+                      run(async () => {
+                        const p = await gps();
+                        setV((v) => ({ ...v, lat: p.latitude, lon: p.longitude }));
+                      })
+                    }
+                  >
+                    Use my location as classroom centre
+                  </button>
+                  <div className="form-grid">
+                    {[
+                      ["lat", "Latitude", -90, 90],
+                      ["lon", "Longitude", -180, 180],
+                      ["radius", "Allowed radius (metres)", 10, 5000],
+                    ].map(([k, l, min, max]) => (
+                      <Field key={k} label={l}>
+                        <input
+                          type="number"
+                          step="any"
+                          min={min}
+                          max={max}
+                          required
+                          value={v[k] ?? ""}
+                          onChange={(e) => set(k, e.target.value)}
+                        />
+                      </Field>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           ))}
           {!!v.pw && <p>The session password appears in class details when attendance opens.</p>}
-          {!!v.gps && (
-            <>
-              <button
-                type="button"
-                className="secondary"
-                onClick={() =>
-                  run(async () => {
-                    const p = await gps();
-                    setV((v) => ({ ...v, lat: p.latitude, lon: p.longitude }));
-                  })
-                }
-              >
-                Use my location as classroom centre
-              </button>
-              <div className="form-grid">
-                {[
-                  ["lat", "Latitude", -90, 90],
-                  ["lon", "Longitude", -180, 180],
-                  ["radius", "Allowed radius (metres)", 10, 5000],
-                ].map(([k, l, min, max]) => (
-                  <Field key={k} label={l}>
-                    <input
-                      type="number"
-                      step="any"
-                      min={min}
-                      max={max}
-                      required
-                      value={v[k] ?? ""}
-                      onChange={(e) => set(k, e.target.value)}
-                    />
-                  </Field>
-                ))}
-              </div>
-            </>
-          )}
           <button disabled={busy}>Save class</button>
         </form>
       </section>
