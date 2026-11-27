@@ -1,5 +1,6 @@
-import { Fragment, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { ChevronLeft, ChevronRight, EllipsisVertical } from "lucide-react";
 import { campusWeekStart } from "../User and System Management/campusTime";
 import { CheckIn, submitCheckIn } from "../Location Verification and Attendance Session Management/AttendanceVerification";
 
@@ -8,9 +9,32 @@ const dateLabel = new Intl.DateTimeFormat("en-MY", {
 });
 const dateKey = (date) => date.toISOString().slice(0, 10);
 
-export default function WeeklyAttendance({ courses, sessions, selected, onSelect, lecturer, onEdit, run, refresh, busy }) {
+function attendanceTotals(sessions) {
+  let present = 0;
+  let total = 0;
+  for (const session of sessions) {
+    if (!(session.attendanceClosed ?? session.ended)) continue;
+    const status = session.records[0]?.status;
+    if (status === "Present") present++;
+    if (status === "Present" || status === "Absent") total++;
+  }
+  return { present, total, percentage: total ? Math.round(present / total * 100) + "%" : "—" };
+}
+
+export default function WeeklyAttendance({ courses, course, sessions, selected, onSelect, lecturer, onEdit, onReview, onRemove, run, refresh, busy }) {
   const [selectedWeek, setSelectedWeek] = useState(null);
   const [entry, setEntry] = useState(null);
+  const [menu, setMenu] = useState(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [menu]);
   const monday = campusWeekStart(selected?.date ?? selectedWeek ?? undefined);
   const sunday = new Date(monday);
   sunday.setUTCDate(sunday.getUTCDate() + 6);
@@ -27,11 +51,13 @@ export default function WeeklyAttendance({ courses, sessions, selected, onSelect
         canSubmit: session.active && (status === "Not marked" || status === "Absent"),
       };
     });
-  const statuses = lecturer ? [] : rows.filter((row) => row.attendanceClosed ?? row.ended)
-    .map((row) => row.status);
-  const present = statuses.filter((status) => status === "Present").length;
-  const absent = statuses.filter((status) => status === "Absent").length;
-  const total = present + absent;
+  const weekly = lecturer ? null : attendanceTotals(rows);
+  const overall = lecturer ? [] : courses
+    .filter((item) => !course || item.code === course)
+    .map((item) => ({
+      code: item.code,
+      ...attendanceTotals(sessions.filter((session) => session.course === item.code)),
+    }));
 
   function changeWeek(offset) {
     setSelectedWeek(dateKey(campusWeekStart(start, offset)));
@@ -93,10 +119,53 @@ export default function WeeklyAttendance({ courses, sessions, selected, onSelect
                             }}>
                             {row.active ? "Open" : row.enabled && !(row.attendanceClosed ?? row.ended) ? "Scheduled" : "Closed"}
                           </button>
-                          <button type="button" className="plain attendance-edit-link" disabled={busy}
-                            onClick={() => onEdit(row.id)}>
-                            Edit
+                          <button type="button" className="plain session-actions"
+                            aria-label={`Actions for ${row.course} on ${row.date} at ${row.start}`}
+                            aria-expanded={menu?.id === row.id}
+                            onClick={(event) => {
+                              if (menu?.id === row.id) {
+                                setMenu(null);
+                                return;
+                              }
+                              const trigger = event.currentTarget;
+                              const rect = trigger.getBoundingClientRect();
+                              const above = window.innerHeight - rect.bottom < 150;
+                              setMenu({
+                                id: row.id,
+                                trigger,
+                                position: {
+                                  left: Math.max(8, Math.min(rect.left, window.innerWidth - 128)),
+                                  ...(above ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }),
+                                },
+                              });
+                            }}>
+                              <EllipsisVertical size={18} aria-hidden="true" />
                           </button>
+                          {menu?.id === row.id && createPortal(
+                            <div className="session-actions-list" style={menu.position}
+                              onBlur={(event) => {
+                                if (event.relatedTarget !== menu.trigger &&
+                                  !event.currentTarget.contains(event.relatedTarget)) setMenu(null);
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === "Escape") {
+                                  event.preventDefault();
+                                  menu.trigger.focus({ preventScroll: true });
+                                  setMenu(null);
+                                }
+                              }}
+                              onClick={() => setMenu(null)}>
+                              <button type="button" className="plain" disabled={busy} autoFocus={!busy}
+                                onClick={() => onEdit(row.id)}>Edit</button>
+                              <button type="button" className="plain" onClick={() => {
+                                setSelectedWeek(start);
+                                onReview(row.id);
+                              }} autoFocus={busy}>Review</button>
+                              <button type="button" className="plain session-remove" disabled={busy}
+                                onClick={() => onRemove(row)}>Remove</button>
+                            </div>,
+                            document.body,
+                          )}
                         </div>
                       ) : row.canSubmit ? (
                         <button type="button" className="secondary" disabled={busy || formOpen}
@@ -131,10 +200,22 @@ export default function WeeklyAttendance({ courses, sessions, selected, onSelect
           </tbody>
         </table>
       </div>
-      {!lecturer && <div className="weekly-attendance-summary" aria-live="polite">
-        <p>Present: {present}/{total}</p>
-        <p>Percentage: {total ? Math.round(present / total * 100) + "%" : "—"}</p>
-      </div>}
+      {weekly && (
+        <div className="weekly-attendance-summary" aria-live="polite">
+          <p>Present: {weekly.present}/{weekly.total}</p>
+          <p>Percentage: {weekly.percentage}</p>
+          {overall.length > 0 && (
+            <div className="overall-attendance">
+              {overall.map((item) => (
+                <p key={item.code}>
+                  {overall.length > 1 && `${item.code} · `}
+                  <strong>Overall attendance:</strong> {item.percentage} ({item.present}/{item.total})
+                </p>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

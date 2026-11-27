@@ -534,8 +534,25 @@ header h1 {
 .attendance-status button.attendance-status-link {
   color: #62626c;
 }
-.attendance-status button.attendance-edit-link {
-  color: #175ac4;
+.attendance-status button.session-actions {
+  min-width: 28px;
+  min-height: 32px;
+  color: #62626c;
+}
+.session-actions-list {
+  position: fixed;
+  z-index: 20;
+  width: 120px;
+  display: grid;
+  justify-items: start;
+  padding: 0 10px;
+  border: 1px solid #dedfeb;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 6px 20px #30275026;
+}
+.session-actions-list button.session-remove {
+  color: #a12e3c;
 }
 .attendance-entry {
   display: grid;
@@ -544,11 +561,15 @@ header h1 {
 }
 .weekly-attendance-summary {
   margin-top: 14px;
-  color: #000;
+  color: #62626c;
+  font-size: 0.875rem;
 }
 .weekly-attendance-summary p {
   margin: 4px 0;
   color: inherit;
+}
+.overall-attendance {
+  margin-top: 12px;
 }
 table {
   width: 100%;

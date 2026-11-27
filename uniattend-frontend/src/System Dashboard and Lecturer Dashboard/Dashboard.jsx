@@ -40,7 +40,14 @@ export default function Dashboard() {
   const inFlight = useRef(false);
   const sessionVersion = useRef(0);
   const lecturerDetails = useRef(null);
+  const lecturerRoster = useRef(null);
+  const reviewRequested = useRef(false);
   useEffect(() => {
+    if (reviewRequested.current && lecturerRoster.current) {
+      reviewRequested.current = false;
+      lecturerRoster.current.focus();
+      return;
+    }
     lecturerDetails.current?.scrollIntoView({ block: "nearest" });
   }, [page, selected]);
   async function refresh() {
@@ -112,20 +119,9 @@ export default function Dashboard() {
   const teacher = data?.user.role === "lecturer",
     courses = data?.courses || [],
     sessions = (data?.sessions || []).filter(
-      (s) => (teacher && page === "Overview") || !course || s.course === course,
+      (s) => page === "Overview" || !course || s.course === course,
     ),
     chosen = data?.sessions.find((s) => s.id === selected);
-  const complete = sessions.filter((s) => s.attendanceClosed ?? s.ended),
-    records = complete.flatMap((s) => s.records),
-    present = records.filter((r) => r.status === "Present").length,
-    absent = records.filter((r) => r.status === "Absent").length,
-    pending = sessions
-      .flatMap((s) => s.records)
-      .filter((r) => r.status === "Pending Review").length,
-    rate =
-      present + absent
-        ? Math.round((present / (present + absent)) * 100)
-        : null;
   const navigate = (p) => {
     setPage(p);
     setSelected(null);
@@ -134,6 +130,27 @@ export default function Dashboard() {
     setCourse(code);
     navigate("Attendance");
   };
+  function reviewSession(id) {
+    if (selected === id) {
+      lecturerRoster.current?.focus();
+      return;
+    }
+    reviewRequested.current = true;
+    setSelected(id);
+  }
+  function removeSession(session) {
+    if (!window.confirm(`Remove the ${session.course} class on ${session.date} at ${session.start} and all its attendance records? This cannot be undone.`)) return;
+    run(async () => {
+      await api("remove-session", { id: session.id });
+      sessionVersion.current += 1;
+      setSelected((id) => id === session.id ? null : id);
+      setData((current) => current && ({
+        ...current,
+        sessions: current.sessions.filter((item) => item.id !== session.id),
+      }));
+      await refresh();
+    });
+  }
   const banner = notice && (
     <div role="alert" className="notice">
       {notice}
@@ -260,7 +277,7 @@ export default function Dashboard() {
           </div>
         )}
         {page !== "Account" && page !== "Timetable" && page !== "Reports" &&
-          (!teacher || page !== "Overview") && (
+          page !== "Overview" && (
           <div className="toolbar">
             <Field label="Course">
               <select
@@ -292,19 +309,6 @@ export default function Dashboard() {
         )}
         {page === "Overview" && (
           <>
-            {!teacher && <div className="stats">
-              {[
-                ["Courses", courses.length],
-                ["Attendance rate", rate === null ? "—" : rate + "%"],
-                ["Open sessions", sessions.filter((s) => s.active).length],
-                ["Pending reviews", pending],
-              ].map(([k, v]) => (
-                <section className="stat" key={k}>
-                  <small>{k}</small>
-                  <strong>{v}</strong>
-                </section>
-              ))}
-            </div>}
             <div className="section-heading">
               <h2>
                 {teacher ? "Your teaching courses" : "Your registered courses"}
@@ -312,9 +316,7 @@ export default function Dashboard() {
               <small>Select a course to view attendance</small>
             </div>
             <div className="course-grid">
-              {courses
-                .filter((c) => teacher || !course || c.code === course)
-                .map((c, i) => (
+              {courses.map((c, i) => (
                   <button
                     className={"course-card accent-" + (i % 4)}
                     key={c.code}
@@ -346,7 +348,7 @@ export default function Dashboard() {
                     className="session-row"
                     key={s.id}
                     onClick={() => {
-                      if (teacher) setCourse(s.course);
+                      setCourse(s.course);
                       setSelected(s.id);
                       setPage("Attendance");
                     }}
@@ -367,7 +369,6 @@ export default function Dashboard() {
             <section className="panel">
               <h2>Latest announcements</h2>
               {data.announcements
-                .filter((a) => teacher || !course || a.course === course)
                 .slice(0, 3)
                 .map((a) => (
                   <article key={a.id}>
@@ -393,8 +394,10 @@ export default function Dashboard() {
         )}
         {page === "Attendance" && (
           <WeeklyAttendance courses={courses} sessions={sessions} selected={chosen}
+            course={course}
             onSelect={setSelected} lecturer={teacher}
             onEdit={(id) => setEdit(sessions.find((s) => s.id === id))}
+            onReview={reviewSession} onRemove={removeSession}
             run={run} refresh={refresh} busy={busy} />
         )}
         {teacher && page === "Attendance" && chosen && (
@@ -462,7 +465,7 @@ export default function Dashboard() {
               )}
             </section>
               <section className="panel">
-                <h2>Student roster & manual reviews</h2>
+                <h2 ref={lecturerRoster} tabIndex={-1}>Student roster & manual reviews</h2>
                 <div className="table-wrap">
                   <table>
                     <thead>
@@ -475,7 +478,7 @@ export default function Dashboard() {
                     <tbody>
                       {chosen.records.map((r) => (
                         <RecordRow
-                          key={r.student}
+                          key={JSON.stringify([chosen.id, r.student])}
                           r={r}
                           s={chosen}
                           run={run}

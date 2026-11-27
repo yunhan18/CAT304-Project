@@ -45,6 +45,7 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
     requireValue(
       [
         "session",
+        "remove-session",
         "toggle",
         "qr",
         "session-password",
@@ -154,6 +155,9 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
             announcement: old.id,
             version: old.version,
           });
+      } else if (action === "remove-session") {
+        role(u, "lecturer");
+        write = () => tx.delete(ref);
       } else if (action === "qr") {
         role(u, "lecturer");
         output = makeQr(s);
