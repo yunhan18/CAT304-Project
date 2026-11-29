@@ -1,11 +1,20 @@
 import {
+    DEFAULT_SEMESTER,
+    initialSemesters,
     coursesData,
     timetableData,
     studentProfile,
+    initialAccounts,
     initialSessions,
     initialNotifications,
     createRecords
 } from "../data/portalData";
+
+let courseCatalog = coursesData;
+
+export function setCourseCatalog(courses) {
+    courseCatalog = courses;
+}
 
 
 // ========================================
@@ -29,11 +38,47 @@ export const SESSION_KEY = "uniattend.sessions.v3";
 export const NOTIFICATION_KEY =
     "uniattend.notifications.v3";
 
+export const ACCOUNTS_KEY = "uniattend.accounts.v1";
+
+export const CURRENT_USER_KEY =
+    "uniattend.currentUser.v1";
+
+export const THEME_KEY = "uniattend.theme.v1";
+
 export const ATTENDANCE_METHODS = [
     "Facial recognition",
     "Facial recognition + location",
     "Manual verification"
 ];
+
+export const COURSE_ACCENTS = [
+    "purple",
+    "green",
+    "orange",
+    "blue"
+];
+
+export const ALL_DAYS = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday"
+];
+
+export const SLOT_FREQUENCIES = [
+    "once",
+    "weekly",
+    "monthly"
+];
+
+export const FREQUENCY_LABELS = {
+    once: "Once",
+    weekly: "Weekly",
+    monthly: "Monthly"
+};
 
 
 // ========================================
@@ -41,7 +86,7 @@ export const ATTENDANCE_METHODS = [
 // ========================================
 
 export function getCourse(code) {
-    return coursesData.find(
+    return courseCatalog.find(
         course => course.code === code
     );
 }
@@ -147,6 +192,162 @@ export function getWeekStart(date) {
     return addDays(date, -offset);
 }
 
+export function getSlotIdFromSession(session) {
+    if (!session?.templateKey || session.templateKey.length < 12) {
+        return null;
+    }
+
+    return session.templateKey.slice(11);
+}
+
+export function getFirstWeekdayOnOrAfter(fromDate, targetDay) {
+    for (let offset = 0; offset < 7; offset++) {
+        const candidate = addDays(fromDate, offset);
+        if (getWeekday(candidate) === targetDay) {
+            return candidate;
+        }
+    }
+
+    return fromDate;
+}
+
+export function addMonthsClamped(startDate, monthOffset) {
+    const [year, month, day] = startDate.split("-").map(Number);
+    const totalMonths = year * 12 + (month - 1) + monthOffset;
+    const nextYear = Math.floor(totalMonths / 12);
+    const nextMonthIndex = totalMonths % 12;
+    const daysInMonth = new Date(
+        Date.UTC(nextYear, nextMonthIndex + 1, 0)
+    ).getUTCDate();
+    const clampedDay = Math.min(day, daysInMonth);
+
+    return `${String(nextYear).padStart(4, "0")}-${String(
+        nextMonthIndex + 1
+    ).padStart(2, "0")}-${String(clampedDay).padStart(2, "0")}`;
+}
+
+export function getCurrentSemester(
+    semesters = initialSemesters,
+    dateKey = null
+) {
+    const list = semesters?.length ? semesters : initialSemesters;
+    if (!list.length) return null;
+
+    const sorted = [...list].sort((a, b) =>
+        String(a.startDate).localeCompare(String(b.startDate))
+    );
+
+    if (!dateKey) {
+        return sorted[0];
+    }
+
+    const active = sorted.find(
+        sem => sem.startDate <= dateKey && dateKey <= sem.endDate
+    );
+    if (active) return active;
+
+    const upcoming = sorted.find(sem => sem.startDate > dateKey);
+    return upcoming ?? sorted[sorted.length - 1];
+}
+
+export function getCourseSemester(
+    course,
+    semesters = initialSemesters,
+    fallbackDateKey = null
+) {
+    const list = semesters?.length ? semesters : initialSemesters;
+    if (!list.length) return null;
+
+    if (course?.semester) {
+        const matched = list.find(sem => sem.name === course.semester);
+        if (matched) return matched;
+    }
+
+    return (
+        list.find(sem => sem.name === DEFAULT_SEMESTER) ??
+        getCurrentSemester(list, fallbackDateKey)
+    );
+}
+
+export function getEffectiveCourseSemesterName(
+    course,
+    semesters = initialSemesters,
+    fallbackDateKey = null
+) {
+    return (
+        course?.semester ||
+        getCourseSemester(course, semesters, fallbackDateKey)?.name ||
+        DEFAULT_SEMESTER
+    );
+}
+
+export function getSlotDatesInSemester(slot, semester) {
+    if (
+        !slot ||
+        !semester?.startDate ||
+        !semester?.endDate ||
+        semester.startDate > semester.endDate
+    ) {
+        return [];
+    }
+
+    const { startDate: semStart, endDate: semEnd } = semester;
+    const frequency = SLOT_FREQUENCIES.includes(slot.frequency)
+        ? slot.frequency
+        : "weekly";
+
+    let anchorDate;
+    if (slot.startDate && /^\d{4}-\d{2}-\d{2}$/.test(slot.startDate)) {
+        anchorDate = slot.startDate;
+    } else if (slot.day && ALL_DAYS.includes(slot.day)) {
+        anchorDate = getFirstWeekdayOnOrAfter(semStart, slot.day);
+    } else {
+        anchorDate = semStart;
+    }
+
+    if (frequency === "once") {
+        return anchorDate >= semStart && anchorDate <= semEnd
+            ? [anchorDate]
+            : [];
+    }
+
+    if (frequency === "weekly") {
+        let cursor = anchorDate;
+        if (cursor < semStart) {
+            const diffDays = Math.ceil(
+                (Date.parse(`${semStart}T00:00:00Z`) -
+                    Date.parse(`${cursor}T00:00:00Z`)) /
+                    86400000
+            );
+            const steps = Math.max(0, Math.ceil(diffDays / 7));
+            cursor = addDays(cursor, steps * 7);
+        }
+
+        const dates = [];
+        let guard = 0;
+        while (cursor <= semEnd && guard < 260) {
+            if (cursor >= semStart) {
+                dates.push(cursor);
+            }
+            cursor = addDays(cursor, 7);
+            guard++;
+        }
+
+        return dates;
+    }
+
+    const dates = [];
+    for (let step = 0; step < 120; step++) {
+        const candidate = addMonthsClamped(anchorDate, step);
+        if (candidate > semEnd) break;
+        if (candidate >= semStart) {
+            dates.push(candidate);
+        }
+    }
+
+    return dates;
+}
+
 export function getGreeting(clock) {
     if (clock.minutes < 720) {
         return "Good morning";
@@ -167,105 +368,116 @@ export function getGreeting(clock) {
 export function addScheduledSessions(
     sessions,
     clock,
-    numberOfDays = 14
+    timetable = timetableData,
+    courses = courseCatalog,
+    semesters = initialSemesters,
+    options = {}
 ) {
-    const result = [...sessions];
+    const { pruneInvalidUnstarted = false } = options;
+    const courseList = courses?.length ? courses : courseCatalog;
+    const semesterList = semesters?.length ? semesters : initialSemesters;
 
+    const result = [...sessions];
     let changed = false;
 
-    for (
-        let offset = 0;
-        offset < numberOfDays;
-        offset++
-    ) {
-        const date = addDays(
-            clock.dateKey,
-            offset
+    const validTemplates = new Map();
+
+    timetable.forEach(slot => {
+        const course = courseList.find(item => item.code === slot.code);
+        if (!course) return;
+
+        const semester = getCourseSemester(
+            course,
+            semesterList,
+            clock?.dateKey
+        );
+        if (!semester) return;
+
+        const dates = getSlotDatesInSemester(slot, semester);
+        dates.forEach(date => {
+            validTemplates.set(`${date}-${slot.id}`, { slot, date });
+        });
+    });
+
+    validTemplates.forEach(({ slot, date }, templateKey) => {
+        // Prevent a rescheduled class from being
+        // generated again in its original slot.
+        const existingTemplate = result.some(
+            session => session.templateKey === templateKey
         );
 
-        const weekday = getWeekday(date);
+        if (existingTemplate) {
+            return;
+        }
 
-        const slots = timetableData.filter(
-            item => item.day === weekday
+        // Preserve matching sessions created
+        // using the previous version.
+        const existingIndex = result.findIndex(
+            session =>
+                !session.templateKey &&
+                session.code === slot.code &&
+                session.date === date &&
+                session.start === slot.start
         );
 
-        slots.forEach(slot => {
-            const templateKey =
-                `${date}-${slot.id}`;
+        if (existingIndex !== -1) {
+            const existing = result[existingIndex];
 
-            // Prevent a rescheduled class from being
-            // generated again in its original slot.
-            const existingTemplate = result.some(
-                session =>
-                    session.templateKey === templateKey
-            );
-
-            if (existingTemplate) {
-                return;
-            }
-
-            // Preserve matching sessions created
-            // using the previous version.
-            const existingIndex = result.findIndex(
-                session =>
-                    !session.templateKey &&
-                    session.code === slot.code &&
-                    session.date === date &&
-                    session.start === slot.start
-            );
-
-            if (existingIndex !== -1) {
-                const existing = result[existingIndex];
-
-                result[existingIndex] = {
-                    ...existing,
-                    templateKey,
-
-                    attendance: existing.attendance ?? {
-                        enabled: false,
-                        method: "Facial recognition",
-                        opens: existing.start,
-                        closes: existing.end
-                    }
-                };
-
-                changed = true;
-
-                return;
-            }
-
-            // Create a dated class from the
-            // recurring timetable template.
-            result.push({
-                id: `class-${templateKey}`,
-
+            result[existingIndex] = {
+                ...existing,
                 templateKey,
-
-                code: slot.code,
-                date,
-
-                start: slot.start,
-                end: slot.end,
-                location: slot.location,
-
-                attendance: {
+                location: existing.location || slot.location,
+                attendance: existing.attendance ?? {
                     enabled: false,
-
                     method: "Facial recognition",
-
-                    opens: slot.start,
-                    closes: slot.end,
-
-                    latitude: null,
-                    longitude: null,
-                    radius: null
-                },
-
-                records: createRecords()
-            });
+                    opens: existing.start,
+                    closes: existing.end
+                }
+            };
 
             changed = true;
+            return;
+        }
+
+        result.push({
+            id: `class-${templateKey}`,
+            templateKey,
+            code: slot.code,
+            date,
+            start: slot.start,
+            end: slot.end,
+            location: slot.location,
+            attendance: {
+                enabled: false,
+                method: "Facial recognition",
+                opens: slot.start,
+                closes: slot.end,
+                latitude: null,
+                longitude: null,
+                radius: null
+            },
+            records: createRecords()
         });
+
+        changed = true;
+    });
+
+    if (pruneInvalidUnstarted && clock) {
+        const filtered = result.filter(session => {
+            if (
+                !session.templateKey ||
+                session.customRescheduled ||
+                hasSessionStarted(session, clock)
+            ) {
+                return true;
+            }
+
+            return validTemplates.has(session.templateKey);
+        });
+
+        if (filtered.length !== result.length) {
+            return filtered;
+        }
     }
 
     return changed ? result : sessions;
@@ -415,38 +627,60 @@ export function isAttendanceOpen(session, clock) {
     );
 }
 
-export function getStudentStatus(session) {
+export function getInitials(name = "") {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+
+    if (parts.length === 0) {
+        return "UA";
+    }
+
+    if (parts.length === 1) {
+        return parts[0].slice(0, 2).toUpperCase();
+    }
+
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+export function getStudentStatus(
+    session,
+    matric = studentProfile.matric
+) {
     return session?.records.find(
-        student =>
-            student.matric === studentProfile.matric
+        student => student.matric === matric
     )?.status ?? "Not marked";
 }
 
-export function canTakeAttendance(session, clock) {
+export function canTakeAttendance(
+    session,
+    clock,
+    matric = studentProfile.matric
+) {
     if (!isAttendanceOpen(session, clock)) {
         return false;
     }
 
     const student = session.records.find(
-        item => item.matric === studentProfile.matric
+        item => item.matric === matric
     );
 
-    if (!student) {
-        return false;
-    }
+    const status = student?.status ?? "Not marked";
 
     return (
-        student.status === "Not marked" ||
-        student.status === "Absent"
+        status === "Not marked" ||
+        status === "Absent"
     );
 }
 
-export function getAttendanceMessage(session, clock) {
+export function getAttendanceMessage(
+    session,
+    clock,
+    matric = studentProfile.matric
+) {
     if (!session) {
         return "Attendance session unavailable.";
     }
 
-    const status = getStudentStatus(session);
+    const status = getStudentStatus(session, matric);
 
     if (status === "Present") {
         return "Your attendance has been recorded.";
@@ -530,7 +764,11 @@ export function getAttendanceStats(records) {
     };
 }
 
-export function getStudentStats(sessions, clock) {
+export function getStudentStats(
+    sessions,
+    clock,
+    matric = studentProfile.matric
+) {
     // Upcoming and ongoing classes do not affect
     // historical attendance statistics.
     const records = sessions
@@ -538,7 +776,7 @@ export function getStudentStats(sessions, clock) {
             session => isSessionEnded(session, clock)
         )
         .map(session => ({
-            status: getStudentStatus(session)
+            status: getStudentStatus(session, matric)
         }));
 
     return getAttendanceStats(records);
@@ -641,17 +879,131 @@ export function validateClass(
         }
     }
 
-    // The current sample student roster is shared
-    // across all courses, so prevent overlapping classes.
-    const overlapping = sessions.some(session =>
-        session.id !== editingId &&
-        session.date === data.date &&
-        data.start < session.end &&
-        data.end > session.start
-    );
+    const normalizedLocation = data.location.trim().toLowerCase();
+
+    const overlapping = sessions.some(session => {
+        if (
+            session.id === editingId ||
+            session.date !== data.date ||
+            !(data.start < session.end && data.end > session.start)
+        ) {
+            return false;
+        }
+
+        const sameCourse = session.code === data.code;
+        const sameVenue =
+            Boolean(normalizedLocation) &&
+            session.location?.trim().toLowerCase() === normalizedLocation;
+
+        return sameCourse || sameVenue;
+    });
 
     if (overlapping) {
-        return "This class overlaps another scheduled class.";
+        return "This class conflicts with another scheduled class in the same course or venue.";
+    }
+
+    return null;
+}
+
+export function validateTimetableSlot(
+    slot,
+    timetable,
+    editingId = null,
+    semesters = initialSemesters,
+    courses = courseCatalog
+) {
+    const validTime = value =>
+        /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+
+    const courseList = courses?.length ? courses : courseCatalog;
+    const course =
+        courseList.find(item => item.code === slot.code) ??
+        getCourse(slot.code);
+
+    const frequency = slot.frequency ?? "weekly";
+
+    if (
+        !course ||
+        !SLOT_FREQUENCIES.includes(frequency) ||
+        !slot.location?.trim()
+    ) {
+        return "Complete all class slot details.";
+    }
+
+    if (
+        !slot.startDate ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(slot.startDate) ||
+        !Number.isFinite(Date.parse(`${slot.startDate}T00:00:00Z`))
+    ) {
+        return "Select a valid first class date.";
+    }
+
+    const semester = getCourseSemester(
+        course,
+        semesters,
+        slot.startDate
+    );
+
+    if (
+        semester &&
+        (slot.startDate < semester.startDate ||
+            slot.startDate > semester.endDate)
+    ) {
+        return `First class date must be within ${semester.name} (${formatDate(
+            semester.startDate
+        )} – ${formatDate(semester.endDate)}).`;
+    }
+
+    if (!validTime(slot.start) || !validTime(slot.end)) {
+        return "Enter valid start and end times.";
+    }
+
+    if (slot.start >= slot.end) {
+        return "Slot end time must be after its start time.";
+    }
+
+    const candidateDates = semester
+        ? getSlotDatesInSemester(slot, semester)
+        : [slot.startDate];
+
+    if (!candidateDates.length) {
+        return "No class dates fall within the course's academic semester.";
+    }
+
+    const candidateDateSet = new Set(candidateDates);
+    const normalizedLocation = slot.location.trim().toLowerCase();
+
+    for (const item of timetable) {
+        if (String(item.id) === String(editingId)) continue;
+        if (!(slot.start < item.end && slot.end > item.start)) continue;
+
+        const sameCourse = item.code === slot.code;
+        const sameVenue =
+            item.location?.trim().toLowerCase() === normalizedLocation;
+
+        if (!sameCourse && !sameVenue) continue;
+
+        const otherCourse =
+            courseList.find(c => c.code === item.code) ??
+            getCourse(item.code);
+        const otherSemester = getCourseSemester(
+            otherCourse,
+            semesters,
+            slot.startDate
+        );
+        const otherDates = otherSemester
+            ? getSlotDatesInSemester(item, otherSemester)
+            : [];
+
+        const conflictingDate = otherDates.find(date =>
+            candidateDateSet.has(date)
+        );
+
+        if (conflictingDate) {
+            return `This slot conflicts with ${item.code} on ${formatDate(
+                conflictingDate
+            )} in the same course or venue.`;
+        }
     }
 
     return null;
@@ -689,6 +1041,51 @@ export function loadNotifications() {
         NOTIFICATION_KEY,
         initialNotifications
     );
+}
+
+export function loadAccounts() {
+    return loadArray(
+        ACCOUNTS_KEY,
+        initialAccounts
+    );
+}
+
+export function loadCurrentUser(
+    accounts = initialAccounts
+) {
+    try {
+        const saved = JSON.parse(
+            localStorage.getItem(CURRENT_USER_KEY)
+        );
+
+        if (!saved?.id) {
+            return null;
+        }
+
+        return accounts.find(
+            account =>
+                account.id === saved.id &&
+                account.status === "Active"
+        ) ?? null;
+    } catch {
+        return null;
+    }
+}
+
+export function loadTheme() {
+    try {
+        const saved = JSON.parse(
+            localStorage.getItem(THEME_KEY)
+        );
+
+        return saved === "light" ||
+            saved === "dark" ||
+            saved === "system"
+            ? saved
+            : "light";
+    } catch {
+        return "light";
+    }
 }
 
 export function saveData(key, value) {
@@ -747,4 +1144,130 @@ export function downloadCSV(filename, rows) {
         () => URL.revokeObjectURL(url),
         1000
     );
+}
+
+
+// ========================================
+// ENROLLMENT CSV PARSER
+// ========================================
+
+function parseCSVLine(line) {
+    const cells = [];
+    let current = "";
+    let inQuotes = false;
+
+    for (let i = 0; i < line.length; i++) {
+        const char = line[i];
+
+        if (char === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+                current += '"';
+                i++;
+            } else {
+                inQuotes = !inQuotes;
+            }
+        } else if (char === "," && !inQuotes) {
+            cells.push(current.trim());
+            current = "";
+        } else {
+            current += char;
+        }
+    }
+
+    cells.push(current.trim());
+    return cells;
+}
+
+const HEADER_MATRIC_LABELS = new Set([
+    "matric",
+    "matricno",
+    "matricnumber",
+    "studentid",
+    "studentmatric",
+    "id",
+    "idnumber"
+]);
+
+export function parseEnrollmentCSV(text) {
+    const cleaned = String(text ?? "").replace(/^\uFEFF/, "");
+    const lines = cleaned
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(Boolean);
+
+    const byMatric = new Map();
+    const skippedRows = [];
+
+    lines.forEach((line, index) => {
+        const cells = parseCSVLine(line);
+        if (!cells.length) return;
+
+        const firstNormalized = cells[0]
+            .toLowerCase()
+            .replace(/[\s_-]/g, "");
+
+        if (index === 0 && HEADER_MATRIC_LABELS.has(firstNormalized)) {
+            return;
+        }
+
+        const matric = cells[0].trim().toUpperCase();
+        const courses = cells
+            .slice(1)
+            .flatMap(cell => cell.split(/[,;]/))
+            .map(code => code.trim().toUpperCase())
+            .filter(Boolean);
+
+        if (!matric || !courses.length) {
+            skippedRows.push(index + 1);
+            return;
+        }
+
+        const existing = byMatric.get(matric) ?? [];
+        const merged = [...new Set([...existing, ...courses])];
+        byMatric.set(matric, merged);
+    });
+
+    const records = [...byMatric.entries()].map(([matric, courses]) => ({
+        matric,
+        courses
+    }));
+
+    const courseCodes = [
+        ...new Set(records.flatMap(record => record.courses))
+    ];
+
+    return {
+        records,
+        courseCodes,
+        skippedRows
+    };
+}
+
+export function getAccountCourses(acc, enrollments = [], courses = []) {
+    if (acc.role === "student") {
+        const record = enrollments.find(
+            item => item.matric === acc.idNumber?.toUpperCase()
+        );
+        if (record) {
+            return record.courses ?? [];
+        }
+        return Array.isArray(acc.courses) ? acc.courses : [];
+    }
+
+    if (acc.role === "lecturer") {
+        return [
+            ...new Set([
+                ...(Array.isArray(acc.courses) ? acc.courses : []),
+                ...courses
+                    .filter(
+                        c =>
+                            (c.lecturerId && c.lecturerId === acc.id) ||
+                            (!c.lecturerId && c.lecturer === acc.name)
+                    )
+                    .map(c => c.code)
+            ])
+        ];
+    }
+
+    return [];
 }

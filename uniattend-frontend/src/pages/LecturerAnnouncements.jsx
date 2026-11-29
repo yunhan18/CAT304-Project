@@ -57,6 +57,9 @@ export default function LecturerAnnouncements({
     const [feedback, setFeedback] = useState(null);
 
     const editing = editingId !== null;
+    const selectedCourse = courses.some(item => item.code === form.course)
+        ? form.course
+        : (courses[0]?.code ?? "");
 
     function updateField(key, value) {
         setForm(previous => ({
@@ -95,6 +98,7 @@ export default function LecturerAnnouncements({
 
         const saved = onSave({
             ...form,
+            course: selectedCourse,
 
             updateType: form.category === "Class Update"
                 ? form.updateType
@@ -156,7 +160,7 @@ export default function LecturerAnnouncements({
                             <span>Course</span>
 
                             <select
-                                value={form.course}
+                                value={selectedCourse}
                                 onChange={event =>
                                     updateField(
                                         "course",
@@ -267,7 +271,7 @@ export default function LecturerAnnouncements({
                                 <strong>Recipients</strong>
 
                                 <p>
-                                    Students enrolled in {form.course}
+                                    Students enrolled in {selectedCourse || "selected course"}
                                 </p>
                             </div>
                         </div>

@@ -40,6 +40,7 @@ import {
 // ========================================
 
 export function LecturerDashboard({
+                                      lecturer = lecturerProfile,
                                       courses,
                                       schedule,
                                       sessions,
@@ -65,7 +66,7 @@ export function LecturerDashboard({
     return (
         <div className="page">
             <PageHeading
-                title={`Welcome, ${lecturerProfile.name}.`}
+                title={`Welcome, ${lecturer.name}.`}
                 subtitle={clock.dateLabel}
             />
 
@@ -217,7 +218,6 @@ export function LecturerDashboard({
                                     >
                                         Configure
                                     </button>
-                                )}
                                 )}
                             </div>
                         );
@@ -507,7 +507,11 @@ export function LecturerAttendance({
 // ATTENDANCE REPORTS
 // ========================================
 
-export function LecturerReports({ sessions, clock }) {
+export function LecturerReports({
+                                    lecturer = lecturerProfile,
+                                    sessions,
+                                    clock
+                                }) {
     const completed = sortSessions(
         sessions.filter(item => !isSessionActive(item, clock))
     );
@@ -536,7 +540,7 @@ export function LecturerReports({ sessions, clock }) {
         const rows = [
             ["UniAttend Attendance Report"],
             ["Course", session.code, course?.name],
-            ["Lecturer", lecturerProfile.name],
+            ["Lecturer", lecturer.name],
             ["Date", formatDate(session.date)],
             ["Time", formatTimeRange(session)],
             ["Attendance rate", formatRate(stats.rate)],
@@ -603,7 +607,7 @@ export function LecturerReports({ sessions, clock }) {
                     {formatTimeRange(session)}
                 </p>
 
-                <p>Lecturer: {lecturerProfile.name}</p>
+                <p>Lecturer: {lecturer.name}</p>
 
                 <div className="summary-strip">
                     <div>

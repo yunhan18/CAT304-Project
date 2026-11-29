@@ -1,16 +1,25 @@
-# React + Vite
+# UniAttend
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+## Firebase setup
 
-Currently, two official plugins are available:
+1. In Firebase Console, enable **Email/Password** under Authentication and create a
+   Firestore database.
+2. Deploy the rules in `firestore.rules` using the Firebase CLI from this folder:
+   `firebase deploy --only firestore:rules --project cat304-project-9a232`
+3. Configure Google Application Default Credentials for a service account with
+   Firebase Authentication user-management and Firestore write permissions. Keep
+   its key outside the repository and set `GOOGLE_APPLICATION_CREDENTIALS` to
+   that file's path.
+4. Seed/reseed the initial demo accounts and portal data with
+   `npm run seed:firebase`. This provisions Auth users and writes their
+   password-free profiles, courses, recurring timetable slots, sessions, and
+   notifications. Demo passwords come from `src/data/portalData.js`.
+5. Run the app with `npm run dev`.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+The web Firebase config in `src/firebase.js` is public client configuration.
+Restrict its API key and authorized domains in Google Cloud/Firebase settings.
+Never put an Admin SDK service-account key in this frontend or commit it.
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+Collections used by the app: `users`, `courses`, `timetable`, `sessions`, and
+`notifications`. Courses and recurring timetable slots are read from Firestore;
+the app generates dated sessions from the timetable and syncs changes back.

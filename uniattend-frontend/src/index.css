@@ -1,20 +1,42 @@
 :root {
     font-family: "Inter", "Segoe UI", Arial, sans-serif;
     font-size: 16px;
+    color-scheme: light;
 
     --canvas: #f4f6fa;
     --surface: #ffffff;
+    --surface-subtle: #fafbfc;
+    --surface-muted: #f6f8fb;
+    --surface-hover: #fafaff;
+    --header-bg: #ffffffee;
+    --track-bg: #e9eaf1;
+    --tabs-bg: #e9edf4;
+    --disabled-bg: #edf0f5;
+    --switch-bg: #cbd2df;
+    --grid-line: #e6eaf1;
+    --today-col-bg: #faf9ff;
+    --live-row-bg: #f0faf5;
+
     --text: #172033;
+    --text-secondary: #475467;
     --muted: #667085;
     --border: #e2e7ef;
 
     --primary: #6856df;
     --primary-dark: #5141bd;
     --primary-light: #efedff;
+    --primary-border: #c8bef6;
 
     --green: #18795c;
+    --green-bg: #e8f7ef;
+    --green-border: #bce4cf;
     --red: #b74646;
+    --red-bg: #fff0f0;
+    --red-border: #f2c7c7;
     --orange: #98601a;
+    --orange-bg: #fff3dd;
+    --warning-bg: #fff8ec;
+    --warning-border: #efdfc4;
 
     --radius: 16px;
 
@@ -24,6 +46,45 @@
     font-synthesis: none;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
+}
+
+:root[data-theme="dark"] {
+    color-scheme: dark;
+
+    --canvas: #0b1120;
+    --surface: #131c31;
+    --surface-subtle: #18233c;
+    --surface-muted: #1b2742;
+    --surface-hover: #1d2a47;
+    --header-bg: #10182bee;
+    --track-bg: #273451;
+    --tabs-bg: #18233c;
+    --disabled-bg: #1e2a45;
+    --switch-bg: #3b4b6d;
+    --grid-line: #23304d;
+    --today-col-bg: #161f38;
+    --live-row-bg: #102b25;
+
+    --text: #edf2ff;
+    --text-secondary: #c5d0e6;
+    --muted: #98a6c3;
+    --border: #263350;
+
+    --primary: #8273f5;
+    --primary-dark: #6d5ce6;
+    --primary-light: #25204d;
+    --primary-border: #4a3f99;
+
+    --green: #4fd1a5;
+    --green-bg: #13362c;
+    --green-border: #1e5947;
+    --red: #f28b8b;
+    --red-bg: #3b1d24;
+    --red-border: #66303b;
+    --orange: #f4b767;
+    --orange-bg: #3a2b17;
+    --warning-bg: #332717;
+    --warning-border: #5c4524;
 }
 
 * {

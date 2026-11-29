@@ -4,7 +4,8 @@ import {
     Presentation,
     ArrowUpRight,
     CalendarDays,
-    ClipboardCheck
+    ClipboardCheck,
+    LogIn
 } from "lucide-react";
 
 function PortalOption({ icon: Icon, title, description, onClick, type }) {
@@ -25,7 +26,7 @@ function PortalOption({ icon: Icon, title, description, onClick, type }) {
             <p>{description}</p>
 
             <span className="portal-enter">
-                Continue to portal
+                Sign in to portal
                 <ArrowUpRight size={17} />
             </span>
         </button>
@@ -42,6 +43,15 @@ export default function Home({ onEnter }) {
                     </div>
                     UniAttend
                 </div>
+
+                <button
+                    type="button"
+                    className="landing-sign-in"
+                    onClick={() => onEnter()}
+                >
+                    <LogIn size={17} />
+                    Sign in
+                </button>
             </header>
 
             <main className="landing-main">

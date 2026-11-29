@@ -56,6 +56,7 @@ import {
 
 function TakeAttendanceButton({
                                   session,
+                                  studentMatric = studentProfile.matric,
                                   navigate,
                                   className = "primary-button",
                                   showArrow = false
@@ -65,7 +66,8 @@ function TakeAttendanceButton({
         if (
             canTakeAttendance(
                 session,
-                getCampusClock()
+                getCampusClock(),
+                studentMatric
             )
         ) {
             navigate(
@@ -98,6 +100,7 @@ function TakeAttendanceButton({
 
 function ClassFocusCard({
                             session,
+                            student = studentProfile,
                             clock,
                             navigate
                         }) {
@@ -110,12 +113,13 @@ function ClassFocusCard({
 
     const available = canTakeAttendance(
         session,
-        clock
+        clock,
+        student.matric
     );
 
     const config = session.attendance;
 
-    const status = getStudentStatus(session);
+    const status = getStudentStatus(session, student.matric);
 
     const dayLabel = active ||
     session.date === clock.dateKey
@@ -172,6 +176,7 @@ function ClassFocusCard({
                 {available ? (
                     <TakeAttendanceButton
                         session={session}
+                        studentMatric={student.matric}
                         navigate={navigate}
                         className="check-in-button"
                         showArrow
@@ -189,7 +194,8 @@ function ClassFocusCard({
                         <p>
                             {getAttendanceMessage(
                                 session,
-                                clock
+                                clock,
+                                student.matric
                             )}
                         </p>
                     </>
@@ -205,6 +211,7 @@ function ClassFocusCard({
 // ========================================
 
 export function StudentDashboard({
+                                     student = studentProfile,
                                      courses,
                                      schedule,
                                      sessions,
@@ -231,7 +238,8 @@ export function StudentDashboard({
 
     const stats = getStudentStats(
         sessions,
-        clock
+        clock,
+        student.matric
     );
 
     const atRisk = courses.filter(course => {
@@ -241,7 +249,8 @@ export function StudentDashboard({
 
         const result = getStudentStats(
             courseSessions,
-            clock
+            clock,
+            student.matric
         );
 
         return (
@@ -262,7 +271,7 @@ export function StudentDashboard({
 
             <PageHeading
                 title={
-                    `${getGreeting(clock)}, ${studentProfile.displayName}.`
+                    `${getGreeting(clock)}, ${student.displayName ?? student.name}.`
                 }
 
                 subtitle={clock.dateLabel}
@@ -276,6 +285,7 @@ export function StudentDashboard({
                     <ClassFocusCard
                         key={session.id}
                         session={session}
+                        student={student}
                         clock={clock}
                         navigate={navigate}
                     />
@@ -283,6 +293,7 @@ export function StudentDashboard({
             ) : nextClass ? (
                 <ClassFocusCard
                     session={nextClass}
+                    student={student}
                     clock={clock}
                     navigate={navigate}
                 />
@@ -522,6 +533,7 @@ export function StudentDashboard({
 
 function CourseAttendanceHistory({
                                      course,
+                                     student = studentProfile,
                                      sessions,
                                      clock,
                                      navigate
@@ -538,7 +550,8 @@ function CourseAttendanceHistory({
 
     const stats = getStudentStats(
         courseSessions,
-        clock
+        clock,
+        student.matric
     );
 
     const filtered = courseSessions.filter(
@@ -554,7 +567,7 @@ function CourseAttendanceHistory({
                 );
             }
 
-            return getStudentStatus(session) === filter;
+            return getStudentStatus(session, student.matric) === filter;
         }
     );
 
@@ -648,11 +661,12 @@ function CourseAttendanceHistory({
 
                             const available = canTakeAttendance(
                                 session,
-                                clock
+                                clock,
+                                student.matric
                             );
 
                             const status =
-                                getStudentStatus(session);
+                                getStudentStatus(session, student.matric);
 
                             const config =
                                 session.attendance;
@@ -738,13 +752,15 @@ function CourseAttendanceHistory({
                                         {available ? (
                                             <TakeAttendanceButton
                                                 session={session}
+                                                studentMatric={student.matric}
                                                 navigate={navigate}
                                             />
                                         ) : active ? (
                                             <span className="muted">
                                                     {getAttendanceMessage(
                                                         session,
-                                                        clock
+                                                        clock,
+                                                        student.matric
                                                     )}
                                                 </span>
                                         ) : (
@@ -776,6 +792,7 @@ function CourseAttendanceHistory({
 // ========================================
 
 export function StudentAttendance({
+                                      student = studentProfile,
                                       courses,
                                       sessions,
                                       selectedCode,
@@ -794,6 +811,7 @@ export function StudentAttendance({
             <CourseAttendanceHistory
                 key={selectedCourse.code}
                 course={selectedCourse}
+                student={student}
                 sessions={sessions}
                 clock={clock}
                 navigate={navigate}
@@ -846,7 +864,8 @@ export function StudentAttendance({
 
                             const stats = getStudentStats(
                                 courseSessions,
-                                clock
+                                clock,
+                                student.matric
                             );
 
                             const activeSessions =

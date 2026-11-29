@@ -1,13 +1,17 @@
 import { useState } from "react";
 
 import {
-    Plus,
     Pencil,
     Save,
     X,
     Clock3,
     MapPin,
-    ClipboardCheck
+    ClipboardCheck,
+    Send,
+    CalendarClock,
+    CheckCircle2,
+    XCircle,
+    Trash2
 } from "lucide-react";
 
 import {
@@ -17,8 +21,12 @@ import {
 } from "../components/PortalUI";
 
 import {
+    ALL_DAYS,
     ATTENDANCE_METHODS,
     getCourse,
+    getCourseSemester,
+    getWeekday,
+    getSlotIdFromSession,
     formatDate,
     formatTime,
     formatTimeRange,
@@ -29,44 +37,78 @@ import {
 } from "../utils/portal";
 
 
-function createForm(courses, clock, session = null) {
+function createAttendanceForm(session) {
     return {
-        code: session?.code ?? courses[0]?.code ?? "",
-        date: session?.date ?? clock.dateKey,
-        start: session?.start ?? "15:00",
-        end: session?.end ?? "16:00",
-        location: session?.location ?? "",
-
-        attendance: {
-            enabled: session?.attendance?.enabled ?? false,
-
-            method:
-                session?.attendance?.method ??
-                "Facial recognition",
-
-            opens:
-                session?.attendance?.opens ??
-                session?.start ??
-                "15:00",
-
-            closes:
-                session?.attendance?.closes ??
-                session?.end ??
-                "15:15",
-
-            latitude: session?.attendance?.latitude ?? "",
-            longitude: session?.attendance?.longitude ?? "",
-            radius: session?.attendance?.radius ?? 100
-        }
+        enabled: session?.attendance?.enabled ?? false,
+        method:
+            session?.attendance?.method ??
+            "Facial recognition",
+        opens:
+            session?.attendance?.opens ??
+            session?.start ??
+            "15:00",
+        closes:
+            session?.attendance?.closes ??
+            session?.end ??
+            "15:15",
+        latitude: session?.attendance?.latitude ?? "",
+        longitude: session?.attendance?.longitude ?? "",
+        radius: session?.attendance?.radius ?? 100
     };
+}
+
+function createRequestForm(session, matchedSlot) {
+    return {
+        scope: "session",
+        proposedDate: session?.date ?? "",
+        proposedDay:
+            matchedSlot?.day ??
+            (session?.date ? getWeekday(session.date) : "Monday"),
+        proposedStart: session?.start ?? "08:00",
+        proposedEnd: session?.end ?? "09:00",
+        proposedLocation: session?.location ?? "",
+        reason: ""
+    };
+}
+
+function RequestStatusBadge({ status }) {
+    if (status === "Accepted") {
+        return (
+            <span className="status present">
+                <CheckCircle2 size={15} />
+                Accepted
+            </span>
+        );
+    }
+
+    if (status === "Declined") {
+        return (
+            <span className="status absent">
+                <XCircle size={15} />
+                Declined
+            </span>
+        );
+    }
+
+    return (
+        <span className="status pending-review">
+            <Clock3 size={15} />
+            Pending review
+        </span>
+    );
 }
 
 
 export default function ClassManagement({
                                             courses,
+                                            semesters = [],
                                             sessions,
+                                            timetable = [],
+                                            requests = [],
                                             clock,
-                                            onSave,
+                                            onSaveAttendance,
+                                            onSubmitChangeRequest,
+                                            onCancelRequest,
                                             onOpenAttendance,
                                             initialId
                                         }) {
@@ -76,28 +118,49 @@ export default function ClassManagement({
             !isSessionEnded(item, clock)
     );
 
-    const [editingId, setEditingId] = useState(
+    const [activeSessionId, setActiveSessionId] = useState(
         initialSession?.id ?? null
     );
+    const [panelMode, setPanelMode] = useState("attendance"); // "attendance" | "request"
 
-    const [showForm, setShowForm] = useState(
-        Boolean(initialSession)
+    const [attendanceForm, setAttendanceForm] = useState(
+        () => createAttendanceForm(initialSession)
     );
 
-    const [form, setForm] = useState(
-        () => createForm(courses, clock, initialSession)
+    const initialSlotId = getSlotIdFromSession(initialSession);
+    const initialSlot = timetable.find(
+        slot => String(slot.id) === String(initialSlotId)
+    );
+
+    const [requestForm, setRequestForm] = useState(
+        () => createRequestForm(initialSession, initialSlot)
     );
 
     const [feedback, setFeedback] = useState(null);
     const [courseFilter, setCourseFilter] = useState("All");
 
-    const editingSession = sessions.find(
-        item => item.id === editingId
+    const activeSession = sessions.find(
+        item =>
+            item.id === activeSessionId &&
+            !isSessionEnded(item, clock)
     );
 
-    const classStarted = Boolean(
-        editingSession &&
-        hasSessionStarted(editingSession, clock)
+    const activeSlotId = getSlotIdFromSession(activeSession);
+    const activeSlot = timetable.find(
+        slot => String(slot.id) === String(activeSlotId)
+    );
+    const activeSlotIsWeekly =
+        Boolean(activeSlot) && (activeSlot.frequency ?? "weekly") === "weekly";
+    const activeCourseSemester = activeSession
+        ? getCourseSemester(
+            getCourse(activeSession.code),
+            semesters,
+            clock.dateKey
+        )
+        : null;
+
+    const canRequestForActive = Boolean(
+        activeSession && !hasSessionStarted(activeSession, clock)
     );
 
     const upcoming = sessions
@@ -114,424 +177,489 @@ export default function ClassManagement({
             )
         );
 
+    const sortedRequests = [...requests].sort((a, b) =>
+        String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? ""))
+    );
 
-    function updateField(key, value) {
-        setForm(previous => ({
+    function openAttendanceConfig(session) {
+        const slotId = getSlotIdFromSession(session);
+        const slot = timetable.find(item => String(item.id) === String(slotId));
+
+        setActiveSessionId(session.id);
+        setPanelMode("attendance");
+        setAttendanceForm(createAttendanceForm(session));
+        setRequestForm(createRequestForm(session, slot));
+        setFeedback(null);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function openChangeRequest(session) {
+        const slotId = getSlotIdFromSession(session);
+        const slot = timetable.find(item => String(item.id) === String(slotId));
+
+        setActiveSessionId(session.id);
+        setPanelMode("request");
+        setAttendanceForm(createAttendanceForm(session));
+        setRequestForm(createRequestForm(session, slot));
+        setFeedback(null);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function updateAttendanceField(key, value) {
+        setAttendanceForm(previous => ({
             ...previous,
             [key]: value
         }));
     }
 
-    function updateAttendance(key, value) {
-        setForm(previous => ({
-            ...previous,
-
-            attendance: {
-                ...previous.attendance,
-                [key]: value
-            }
-        }));
-    }
-
-    function createClass() {
-        setEditingId(null);
-        setForm(createForm(courses, clock));
-        setFeedback(null);
-        setShowForm(true);
-    }
-
-    function editClass(session) {
-        setEditingId(session.id);
-        setForm(createForm(courses, clock, session));
-        setFeedback(null);
-        setShowForm(true);
-
-        window.scrollTo({
-            top: 0,
-            behavior: "smooth"
-        });
-    }
-
-    function handleSubmit(event) {
+    function handleAttendanceSubmit(event) {
         event.preventDefault();
+        if (!activeSession) return;
 
-        const error = onSave(form, editingId);
-
+        const error = onSaveAttendance(activeSession.id, attendanceForm);
         if (error) {
-            setFeedback({
-                success: false,
-                message: error
-            });
-
+            setFeedback({ success: false, message: error });
             return;
         }
 
         setFeedback({
             success: true,
-            message: editingId
-                ? "Class updated successfully."
-                : "Class scheduled successfully."
+            message: "Attendance check-in settings saved."
+        });
+        setActiveSessionId(null);
+    }
+
+    function handleRequestSubmit(event) {
+        event.preventDefault();
+        if (!activeSession) return;
+
+        const error = onSubmitChangeRequest(activeSession, {
+            ...requestForm,
+            slotId: activeSlot ? String(activeSlot.id) : null
         });
 
-        setShowForm(false);
-        setEditingId(null);
+        if (error) {
+            setFeedback({ success: false, message: error });
+            return;
+        }
+
+        setFeedback({
+            success: true,
+            message:
+                "Time / venue change request submitted to administrator for review."
+        });
+        setActiveSessionId(null);
     }
 
     const requiresLocation =
-        form.attendance.method ===
-        "Facial recognition + location";
-
+        attendanceForm.method === "Facial recognition + location";
 
     return (
         <div className="page">
             <PageHeading
                 title="Class management"
-                subtitle="Schedule classes and configure student attendance."
-            >
-                <button
-                    className="primary-button"
-                    onClick={createClass}
-                    disabled={!courses.length}
-                >
-                    <Plus size={19} />
-                    Create class
-                </button>
-            </PageHeading>
+                subtitle="Configure attendance check-in settings or request a class time/venue change from an administrator."
+            />
 
             {feedback && (
                 <p
-                    className={`feedback ${
-                        feedback.success ? "" : "error"
-                    }`}
+                    className={`feedback ${feedback.success ? "" : "error"}`}
                     role="status"
                 >
                     {feedback.message}
                 </p>
             )}
 
-            {showForm && (
+            {activeSession && (
                 <section className="panel class-config-panel">
                     <div className="panel-heading">
-                        <h2>
-                            {editingId
-                                ? "Edit class"
-                                : "Schedule a new class"}
-                        </h2>
+                        <div>
+                            <span className="category-tag">
+                                {activeSession.code}
+                            </span>
+                            <h2 style={{ marginTop: 8 }}>
+                                {getCourse(activeSession.code)?.name}
+                            </h2>
+                            <p className="muted">
+                                {formatDate(activeSession.date)} ·{" "}
+                                {formatTimeRange(activeSession)} ·{" "}
+                                {activeSession.location}
+                            </p>
+                        </div>
 
                         <button
+                            type="button"
                             className="icon-button"
-                            onClick={() => setShowForm(false)}
-                            aria-label="Close class form"
+                            onClick={() => setActiveSessionId(null)}
+                            aria-label="Close class panel"
                         >
                             <X size={20} />
                         </button>
                     </div>
 
-                    <form
-                        className="class-config-form"
-                        onSubmit={handleSubmit}
-                    >
-                        <h3>Class information</h3>
+                    {canRequestForActive && (
+                        <div className="ua-tab-group">
+                            <button
+                                type="button"
+                                className={`ua-tab ${
+                                    panelMode === "attendance" ? "active" : ""
+                                }`}
+                                onClick={() => setPanelMode("attendance")}
+                            >
+                                Attendance settings
+                            </button>
+                            <button
+                                type="button"
+                                className={`ua-tab ${
+                                    panelMode === "request" ? "active" : ""
+                                }`}
+                                onClick={() => setPanelMode("request")}
+                            >
+                                Request time / venue change
+                            </button>
+                        </div>
+                    )}
 
-                        {classStarted && (
+                    {panelMode === "request" && canRequestForActive ? (
+                        <form
+                            className="class-config-form"
+                            onSubmit={handleRequestSubmit}
+                        >
                             <p className="muted">
-                                This class has started. Only
-                                attendance settings can be changed.
+                                Class slots are managed by administrators. Submit
+                                your proposed schedule or venue change below for
+                                approval.
                             </p>
-                        )}
 
-                        <div className="form-grid">
-                            <label className="field">
-                                <span>Course</span>
+                            {activeCourseSemester && (
+                                <p className="muted">
+                                    Academic semester:{" "}
+                                    <strong>{activeCourseSemester.name}</strong>{" "}
+                                    ({formatDate(activeCourseSemester.startDate)}{" "}
+                                    –{" "}
+                                    {formatDate(activeCourseSemester.endDate)})
+                                </p>
+                            )}
 
-                                <select
-                                    value={form.code}
-                                    disabled={classStarted}
-                                    onChange={event =>
-                                        updateField(
-                                            "code",
-                                            event.target.value
+                            {activeSlotIsWeekly && (
+                                <label className="field">
+                                    <span>Apply change to</span>
+                                    <select
+                                        value={requestForm.scope}
+                                        onChange={e =>
+                                            setRequestForm(prev => ({
+                                                ...prev,
+                                                scope: e.target.value
+                                            }))
+                                        }
+                                    >
+                                        <option value="session">
+                                            This class session only (
+                                            {formatDate(activeSession.date)})
+                                        </option>
+                                        <option value="slot">
+                                            Recurring weekly slot (every{" "}
+                                            {activeSlot.day})
+                                        </option>
+                                    </select>
+                                </label>
+                            )}
+
+                            <div className="form-grid">
+                                {requestForm.scope === "slot" &&
+                                activeSlotIsWeekly ? (
+                                    <label className="field">
+                                        <span>Proposed day of week</span>
+                                        <select
+                                            value={requestForm.proposedDay}
+                                            onChange={e =>
+                                                setRequestForm(prev => ({
+                                                    ...prev,
+                                                    proposedDay: e.target.value
+                                                }))
+                                            }
+                                            required
+                                        >
+                                            {ALL_DAYS.map(day => (
+                                                <option key={day} value={day}>
+                                                    {day}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                ) : (
+                                    <label className="field">
+                                        <span>Proposed date</span>
+                                        <input
+                                            type="date"
+                                            min={clock.dateKey}
+                                            max={activeCourseSemester?.endDate}
+                                            value={requestForm.proposedDate}
+                                            onChange={e =>
+                                                setRequestForm(prev => ({
+                                                    ...prev,
+                                                    proposedDate: e.target.value
+                                                }))
+                                            }
+                                            required
+                                        />
+                                    </label>
+                                )}
+
+                                <label className="field">
+                                    <span>Proposed venue</span>
+                                    <input
+                                        placeholder="e.g. DK B or Lab 2"
+                                        value={requestForm.proposedLocation}
+                                        onChange={e =>
+                                            setRequestForm(prev => ({
+                                                ...prev,
+                                                proposedLocation: e.target.value
+                                            }))
+                                        }
+                                        required
+                                    />
+                                </label>
+
+                                <label className="field">
+                                    <span>Proposed start time</span>
+                                    <input
+                                        type="time"
+                                        value={requestForm.proposedStart}
+                                        onChange={e =>
+                                            setRequestForm(prev => ({
+                                                ...prev,
+                                                proposedStart: e.target.value
+                                            }))
+                                        }
+                                        required
+                                    />
+                                </label>
+
+                                <label className="field">
+                                    <span>Proposed end time</span>
+                                    <input
+                                        type="time"
+                                        value={requestForm.proposedEnd}
+                                        onChange={e =>
+                                            setRequestForm(prev => ({
+                                                ...prev,
+                                                proposedEnd: e.target.value
+                                            }))
+                                        }
+                                        required
+                                    />
+                                </label>
+
+                                <label className="field span-two">
+                                    <span>Reason for request</span>
+                                    <textarea
+                                        rows={3}
+                                        placeholder="Explain why the time or venue needs to be changed..."
+                                        value={requestForm.reason}
+                                        onChange={e =>
+                                            setRequestForm(prev => ({
+                                                ...prev,
+                                                reason: e.target.value
+                                            }))
+                                        }
+                                        required
+                                    />
+                                </label>
+                            </div>
+
+                            <div className="button-group">
+                                <button type="submit" className="primary-button">
+                                    <Send size={18} />
+                                    Submit change request
+                                </button>
+                                <button
+                                    type="button"
+                                    className="secondary-button"
+                                    onClick={() => setActiveSessionId(null)}
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        </form>
+                    ) : (
+                        <form
+                            className="class-config-form"
+                            onSubmit={handleAttendanceSubmit}
+                        >
+                            <h3>Attendance settings</h3>
+
+                            <label className="enable-attendance">
+                                <div>
+                                    <strong>Enable attendance check-in</strong>
+                                    <p className="muted">
+                                        Allow students to submit attendance
+                                        during the configured window.
+                                    </p>
+                                </div>
+
+                                <input
+                                    type="checkbox"
+                                    className="toggle-switch"
+                                    checked={attendanceForm.enabled}
+                                    onChange={e =>
+                                        updateAttendanceField(
+                                            "enabled",
+                                            e.target.checked
                                         )
                                     }
-                                    required
+                                />
+                            </label>
+
+                            <label className="field">
+                                <span>Verification method</span>
+                                <select
+                                    value={attendanceForm.method}
+                                    onChange={e =>
+                                        updateAttendanceField(
+                                            "method",
+                                            e.target.value
+                                        )
+                                    }
                                 >
-                                    {courses.map(course => (
-                                        <option
-                                            key={course.code}
-                                            value={course.code}
-                                        >
-                                            {course.code} — {course.name}
+                                    {ATTENDANCE_METHODS.map(method => (
+                                        <option key={method} value={method}>
+                                            {method}
                                         </option>
                                     ))}
                                 </select>
                             </label>
 
-                            <label className="field">
-                                <span>Class date</span>
+                            <div className="form-grid">
+                                <label className="field">
+                                    <span>Attendance opens</span>
+                                    <input
+                                        type="time"
+                                        value={attendanceForm.opens}
+                                        min={activeSession.start}
+                                        max={activeSession.end}
+                                        onChange={e =>
+                                            updateAttendanceField(
+                                                "opens",
+                                                e.target.value
+                                            )
+                                        }
+                                        required
+                                    />
+                                </label>
 
-                                <input
-                                    type="date"
-                                    value={form.date}
-                                    min={clock.dateKey}
-                                    disabled={classStarted}
-                                    onChange={event =>
-                                        updateField(
-                                            "date",
-                                            event.target.value
-                                        )
-                                    }
-                                    required
-                                />
-                            </label>
-
-                            <label className="field">
-                                <span>Class starts</span>
-
-                                <input
-                                    type="time"
-                                    value={form.start}
-                                    disabled={classStarted}
-                                    onChange={event =>
-                                        updateField(
-                                            "start",
-                                            event.target.value
-                                        )
-                                    }
-                                    required
-                                />
-                            </label>
-
-                            <label className="field">
-                                <span>Class ends</span>
-
-                                <input
-                                    type="time"
-                                    value={form.end}
-                                    disabled={classStarted}
-                                    onChange={event =>
-                                        updateField(
-                                            "end",
-                                            event.target.value
-                                        )
-                                    }
-                                    required
-                                />
-                            </label>
-
-                            <label className="field span-two">
-                                <span>Class venue</span>
-
-                                <input
-                                    placeholder="e.g. Lab 1"
-                                    value={form.location}
-                                    disabled={classStarted}
-                                    onChange={event =>
-                                        updateField(
-                                            "location",
-                                            event.target.value
-                                        )
-                                    }
-                                    required
-                                />
-                            </label>
-                        </div>
-
-                        <hr />
-
-                        <h3>Attendance settings</h3>
-
-                        <label className="enable-attendance">
-                            <div>
-                                <strong>
-                                    Enable attendance check-in
-                                </strong>
-
-                                <p className="muted">
-                                    Allow students to submit attendance
-                                    during the configured window.
-                                </p>
+                                <label className="field">
+                                    <span>Attendance closes</span>
+                                    <input
+                                        type="time"
+                                        value={attendanceForm.closes}
+                                        min={activeSession.start}
+                                        max={activeSession.end}
+                                        onChange={e =>
+                                            updateAttendanceField(
+                                                "closes",
+                                                e.target.value
+                                            )
+                                        }
+                                        required
+                                    />
+                                </label>
                             </div>
 
-                            <input
-                                type="checkbox"
-                                className="toggle-switch"
-                                checked={form.attendance.enabled}
-                                onChange={event =>
-                                    updateAttendance(
-                                        "enabled",
-                                        event.target.checked
-                                    )
-                                }
-                            />
-                        </label>
+                            {requiresLocation && (
+                                <div className="location-settings">
+                                    <h3>Location verification</h3>
+                                    <p className="muted">
+                                        Configure the permitted location for
+                                        student attendance.
+                                    </p>
 
-                        <label className="field">
-                            <span>Verification method</span>
+                                    <div className="form-grid">
+                                        <label className="field">
+                                            <span>Latitude</span>
+                                            <input
+                                                type="number"
+                                                step="any"
+                                                min="-90"
+                                                max="90"
+                                                value={attendanceForm.latitude}
+                                                required
+                                                onChange={e =>
+                                                    updateAttendanceField(
+                                                        "latitude",
+                                                        e.target.value
+                                                    )
+                                                }
+                                            />
+                                        </label>
 
-                            <select
-                                value={form.attendance.method}
-                                onChange={event =>
-                                    updateAttendance(
-                                        "method",
-                                        event.target.value
-                                    )
-                                }
-                            >
-                                {ATTENDANCE_METHODS.map(method => (
-                                    <option key={method} value={method}>
-                                        {method}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
+                                        <label className="field">
+                                            <span>Longitude</span>
+                                            <input
+                                                type="number"
+                                                step="any"
+                                                min="-180"
+                                                max="180"
+                                                value={attendanceForm.longitude}
+                                                required
+                                                onChange={e =>
+                                                    updateAttendanceField(
+                                                        "longitude",
+                                                        e.target.value
+                                                    )
+                                                }
+                                            />
+                                        </label>
 
-                        <div className="form-grid">
-                            <label className="field">
-                                <span>Attendance opens</span>
+                                        <label className="field span-two">
+                                            <span>Permitted radius (metres)</span>
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                step="1"
+                                                value={attendanceForm.radius}
+                                                required
+                                                onChange={e =>
+                                                    updateAttendanceField(
+                                                        "radius",
+                                                        e.target.value
+                                                    )
+                                                }
+                                            />
+                                        </label>
+                                    </div>
+                                </div>
+                            )}
 
-                                <input
-                                    type="time"
-                                    value={form.attendance.opens}
-                                    min={form.start}
-                                    max={form.end}
-                                    onChange={event =>
-                                        updateAttendance(
-                                            "opens",
-                                            event.target.value
-                                        )
-                                    }
-                                    required
-                                />
-                            </label>
-
-                            <label className="field">
-                                <span>Attendance closes</span>
-
-                                <input
-                                    type="time"
-                                    value={form.attendance.closes}
-                                    min={form.start}
-                                    max={form.end}
-                                    onChange={event =>
-                                        updateAttendance(
-                                            "closes",
-                                            event.target.value
-                                        )
-                                    }
-                                    required
-                                />
-                            </label>
-                        </div>
-
-                        {requiresLocation && (
-                            <div className="location-settings">
-                                <h3>Location verification</h3>
-
-                                <p className="muted">
-                                    Configure the permitted location
-                                    for student attendance.
-                                </p>
-
-                                <div className="form-grid">
-                                    <label className="field">
-                                        <span>Latitude</span>
-
-                                        <input
-                                            type="number"
-                                            step="any"
-                                            min="-90"
-                                            max="90"
-                                            value={form.attendance.latitude}
-                                            required
-                                            onChange={event =>
-                                                updateAttendance(
-                                                    "latitude",
-                                                    event.target.value
-                                                )
-                                            }
-                                        />
-                                    </label>
-
-                                    <label className="field">
-                                        <span>Longitude</span>
-
-                                        <input
-                                            type="number"
-                                            step="any"
-                                            min="-180"
-                                            max="180"
-                                            value={form.attendance.longitude}
-                                            required
-                                            onChange={event =>
-                                                updateAttendance(
-                                                    "longitude",
-                                                    event.target.value
-                                                )
-                                            }
-                                        />
-                                    </label>
-
-                                    <label className="field span-two">
-                                        <span>
-                                            Permitted radius (metres)
-                                        </span>
-
-                                        <input
-                                            type="number"
-                                            min="1"
-                                            step="1"
-                                            value={form.attendance.radius}
-                                            required
-                                            onChange={event =>
-                                                updateAttendance(
-                                                    "radius",
-                                                    event.target.value
-                                                )
-                                            }
-                                        />
-                                    </label>
+                            <div className="config-preview">
+                                <Clock3 size={21} />
+                                <div>
+                                    <strong>Student attendance window</strong>
+                                    <p>
+                                        {attendanceForm.opens &&
+                                            formatTime(attendanceForm.opens)}
+                                        {" – "}
+                                        {attendanceForm.closes &&
+                                            formatTime(attendanceForm.closes)}
+                                    </p>
                                 </div>
                             </div>
-                        )}
 
-                        <div className="config-preview">
-                            <Clock3 size={21} />
-
-                            <div>
-                                <strong>Student attendance window</strong>
-
-                                <p>
-                                    {form.attendance.opens &&
-                                        formatTime(
-                                            form.attendance.opens
-                                        )}
-                                    {" – "}
-                                    {form.attendance.closes &&
-                                        formatTime(
-                                            form.attendance.closes
-                                        )}
-                                </p>
+                            <div className="button-group">
+                                <button type="submit" className="primary-button">
+                                    <Save size={18} />
+                                    Save attendance settings
+                                </button>
+                                <button
+                                    type="button"
+                                    className="secondary-button"
+                                    onClick={() => setActiveSessionId(null)}
+                                >
+                                    Cancel
+                                </button>
                             </div>
-                        </div>
-
-                        <div className="button-group">
-                            <button
-                                type="submit"
-                                className="primary-button"
-                            >
-                                <Save size={18} />
-                                Save class
-                            </button>
-
-                            <button
-                                type="button"
-                                className="secondary-button"
-                                onClick={() => setShowForm(false)}
-                            >
-                                Cancel
-                            </button>
-                        </div>
-                    </form>
+                        </form>
+                    )}
                 </section>
             )}
 
@@ -561,107 +689,242 @@ export default function ClassManagement({
                 </div>
 
                 <div className="managed-class-list">
-                    {upcoming.map(session => (
-                        <article
-                            className="managed-class"
-                            key={session.id}
-                        >
-                            <div className="managed-class-top">
-                                <div>
-                                    <span className="category-tag">
-                                        {session.code}
+                    {upcoming.map(session => {
+                        const slotId = getSlotIdFromSession(session);
+                        const hasPendingRequest = requests.some(
+                            req =>
+                                req.status === "Pending" &&
+                                (req.sessionId === session.id ||
+                                    (req.scope === "slot" &&
+                                        slotId &&
+                                        String(req.slotId) === String(slotId)))
+                        );
+                        const started = hasSessionStarted(session, clock);
+
+                        return (
+                            <article
+                                className="managed-class"
+                                key={session.id}
+                            >
+                                <div className="managed-class-top">
+                                    <div>
+                                        <div className="button-group">
+                                            <span className="category-tag">
+                                                {session.code}
+                                            </span>
+                                            {hasPendingRequest && (
+                                                <span className="status pending-review">
+                                                    <Clock3 size={14} />
+                                                    Change requested
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <h3>
+                                            {getCourse(session.code)?.name}
+                                        </h3>
+                                    </div>
+
+                                    <span className="muted">
+                                        {getSessionPhase(session, clock)}
+                                    </span>
+                                </div>
+
+                                <div className="detail-meta">
+                                    <span>
+                                        <Clock3 size={17} />
+                                        {formatDate(session.date)}
+                                        {" · "}
+                                        {formatTimeRange(session)}
                                     </span>
 
-                                    <h3>
-                                        {getCourse(session.code)?.name}
-                                    </h3>
+                                    <span>
+                                        <MapPin size={17} />
+                                        {session.location}
+                                    </span>
                                 </div>
 
-                                <span className="muted">
-                                    {getSessionPhase(session, clock)}
-                                </span>
-                            </div>
+                                <div className="managed-settings">
+                                    <div>
+                                        <span>Attendance window</span>
+                                        <strong>
+                                            {session.attendance?.enabled
+                                                ? `${formatTime(
+                                                    session.attendance.opens
+                                                )} – ${formatTime(
+                                                    session.attendance.closes
+                                                )}`
+                                                : "Not enabled"}
+                                        </strong>
+                                    </div>
 
-                            <div className="detail-meta">
-                                <span>
-                                    <Clock3 size={17} />
-                                    {formatDate(session.date)}
-                                    {" · "}
-                                    {formatTimeRange(session)}
-                                </span>
+                                    <div>
+                                        <span>Verification method</span>
+                                        <strong>
+                                            {session.attendance?.method ??
+                                                "Not configured"}
+                                        </strong>
+                                    </div>
 
-                                <span>
-                                    <MapPin size={17} />
-                                    {session.location}
-                                </span>
-                            </div>
-
-                            <div className="managed-settings">
-                                <div>
-                                    <span>Attendance window</span>
-
-                                    <strong>
-                                        {session.attendance?.enabled
-                                            ? `${formatTime(
-                                                session.attendance.opens
-                                            )} – ${formatTime(
-                                                session.attendance.closes
-                                            )}`
-                                            : "Not enabled"}
-                                    </strong>
+                                    <div>
+                                        <span>Check-in status</span>
+                                        <strong
+                                            className={
+                                                isAttendanceOpen(session, clock)
+                                                    ? "green-text"
+                                                    : "muted"
+                                            }
+                                        >
+                                            {isAttendanceOpen(session, clock)
+                                                ? "Open"
+                                                : "Closed"}
+                                        </strong>
+                                    </div>
                                 </div>
 
-                                <div>
-                                    <span>Verification method</span>
-
-                                    <strong>
-                                        {session.attendance?.method ??
-                                            "Not configured"}
-                                    </strong>
-                                </div>
-
-                                <div>
-                                    <span>Check-in status</span>
-
-                                    <strong className={
-                                        isAttendanceOpen(session, clock)
-                                            ? "green-text"
-                                            : "muted"
-                                    }>
-                                        {isAttendanceOpen(session, clock)
-                                            ? "Open"
-                                            : "Closed"}
-                                    </strong>
-                                </div>
-                            </div>
-
-                            <div className="button-group">
-                                <button
-                                    className="secondary-button"
-                                    onClick={() => editClass(session)}
-                                >
-                                    <Pencil size={17} />
-                                    Edit class
-                                </button>
-
-                                {hasSessionStarted(session, clock) && (
+                                <div className="button-group">
                                     <button
-                                        className="primary-button"
+                                        type="button"
+                                        className="secondary-button"
                                         onClick={() =>
-                                            onOpenAttendance(session.id)
+                                            openAttendanceConfig(session)
                                         }
                                     >
-                                        <ClipboardCheck size={17} />
-                                        Manage attendance
+                                        <Pencil size={17} />
+                                        Configure attendance
                                     </button>
-                                )}
-                            </div>
-                        </article>
-                    ))}
+
+                                    {!started && (
+                                        <button
+                                            type="button"
+                                            className="secondary-button"
+                                            onClick={() =>
+                                                openChangeRequest(session)
+                                            }
+                                        >
+                                            <CalendarClock size={17} />
+                                            Request time / venue change
+                                        </button>
+                                    )}
+
+                                    {started && (
+                                        <button
+                                            type="button"
+                                            className="primary-button"
+                                            onClick={() =>
+                                                onOpenAttendance(session.id)
+                                            }
+                                        >
+                                            <ClipboardCheck size={17} />
+                                            Manage attendance
+                                        </button>
+                                    )}
+                                </div>
+                            </article>
+                        );
+                    })}
                 </div>
 
                 {!upcoming.length && (
                     <EmptyState message="No upcoming classes." />
+                )}
+            </section>
+
+            <section className="panel">
+                <PanelHeading title="My time & venue change requests" />
+
+                {!sortedRequests.length ? (
+                    <EmptyState message="You have not submitted any time or venue change requests." />
+                ) : (
+                    <div className="managed-class-list">
+                        {sortedRequests.map(req => (
+                            <article className="managed-class" key={req.id}>
+                                <div className="managed-class-top">
+                                    <div>
+                                        <div className="button-group">
+                                            <span className="category-tag">
+                                                {req.course}
+                                            </span>
+                                            <span className="course-pill">
+                                                {req.scope === "slot"
+                                                    ? "Weekly slot"
+                                                    : "Single class"}
+                                            </span>
+                                        </div>
+                                        <h3>
+                                            {getCourse(req.course)?.name ??
+                                                req.course}
+                                        </h3>
+                                    </div>
+
+                                    <RequestStatusBadge status={req.status} />
+                                </div>
+
+                                <div className="request-comparison">
+                                    <div className="request-slot-box">
+                                        <span>Current schedule</span>
+                                        <strong>
+                                            {req.scope === "slot"
+                                                ? req.currentDay
+                                                : formatDate(req.currentDate)}
+                                            {" · "}
+                                            {formatTime(req.currentStart)} –{" "}
+                                            {formatTime(req.currentEnd)}
+                                        </strong>
+                                        <p className="muted">
+                                            Venue: {req.currentLocation}
+                                        </p>
+                                    </div>
+
+                                    <div className="request-slot-box proposed">
+                                        <span>Requested change</span>
+                                        <strong>
+                                            {req.scope === "slot"
+                                                ? req.proposedDay
+                                                : formatDate(req.proposedDate)}
+                                            {" · "}
+                                            {formatTime(req.proposedStart)} –{" "}
+                                            {formatTime(req.proposedEnd)}
+                                        </strong>
+                                        <p className="muted">
+                                            Venue: {req.proposedLocation}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <p className="muted">
+                                    <strong>Reason:</strong> {req.reason}
+                                </p>
+
+                                {req.adminNote && (
+                                    <p className="muted">
+                                        <strong>Admin note:</strong>{" "}
+                                        {req.adminNote}
+                                    </p>
+                                )}
+
+                                {req.status === "Pending" && onCancelRequest && (
+                                    <div className="button-group">
+                                        <button
+                                            type="button"
+                                            className="secondary-button"
+                                            onClick={() => {
+                                                onCancelRequest(req.id);
+                                                setFeedback({
+                                                    success: true,
+                                                    message:
+                                                        "Pending request cancelled."
+                                                });
+                                            }}
+                                        >
+                                            <Trash2 size={16} />
+                                            Cancel request
+                                        </button>
+                                    </div>
+                                )}
+                            </article>
+                        ))}
+                    </div>
                 )}
             </section>
         </div>

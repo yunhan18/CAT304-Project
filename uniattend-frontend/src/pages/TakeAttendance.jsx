@@ -11,6 +11,10 @@ import {
 } from "lucide-react";
 
 import {
+    studentProfile
+} from "../data/portalData";
+
+import {
     getCourse,
     getStudentStatus,
     canTakeAttendance,
@@ -30,6 +34,7 @@ import {
 
 export default function TakeAttendance({
                                            session,
+                                           student = studentProfile,
                                            clock,
                                            onBack,
                                            onRequestReview
@@ -40,9 +45,9 @@ export default function TakeAttendance({
 
     const config = session?.attendance;
 
-    const status = getStudentStatus(session);
+    const status = getStudentStatus(session, student.matric);
 
-    const available = canTakeAttendance(session, clock);
+    const available = canTakeAttendance(session, clock, student.matric);
 
     const manual =
         config?.method === "Manual verification";
@@ -146,7 +151,7 @@ export default function TakeAttendance({
                     </h2>
 
                     <p className="muted">
-                        {getAttendanceMessage(session, clock)}
+                        {getAttendanceMessage(session, clock, student.matric)}
                     </p>
 
                     <button
