@@ -38,25 +38,12 @@ export function configureAccess(app) {
     try {
       const token = req.get("Authorization")?.match(/^Bearer (.+)$/)?.[1];
       requireValue(token, "Please sign in", 401);
-      let decoded;
       try {
-        decoded = await auth.verifyIdToken(token, true);
+        req.identity = await auth.verifyIdToken(token, true);
       } catch {
         throw new ApiError("Your session expired. Please sign in again.", 401);
       }
-      req.uid = decoded.uid;
-      const snap = await col("users").doc(decoded.uid).get();
-      requireValue(
-        snap.exists,
-        "Account has no UniAttend profile. Ask the project administrator to provision your account.",
-        403,
-      );
-      req.user = { ...snap.data(), id: decoded.uid };
-      requireValue(
-        ["student", "lecturer"].includes(req.user.role),
-        "Account has no valid role",
-        403,
-      );
+      req.uid = req.identity.uid;
       if (req.method === "POST")
         requireValue(
           req.get("X-UniAttend") === "1",
@@ -68,4 +55,32 @@ export function configureAccess(app) {
       next(e);
     }
   });
+}
+
+export async function requireProfile(req, res, next) {
+  try {
+    let snap = await col("users").doc(req.uid).get();
+    if (!snap.exists) {
+      const legacy = await col("moduleUsers").doc(req.uid).get();
+      if (legacy.exists) {
+        requireValue(legacy.data().status === "Active", "Account is inactive", 403);
+        snap = legacy;
+      }
+    }
+    requireValue(
+      snap.exists,
+      "This account has no UniAttend profile. Use Sign Up with the same email and password to finish setting up your profile.",
+      403,
+    );
+    req.profileRef = snap.ref;
+    req.user = { ...snap.data(), id: req.uid, email: req.identity.email || snap.data().email };
+    requireValue(
+      ["student", "lecturer"].includes(req.user.role),
+      "Account has no valid role",
+      403,
+    );
+    next();
+  } catch (e) {
+    next(e);
+  }
 }

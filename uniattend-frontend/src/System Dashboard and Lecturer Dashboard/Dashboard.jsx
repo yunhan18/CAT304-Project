@@ -23,7 +23,7 @@ import AttendancePage from "../Location Verification and Attendance Session Mana
 import { useAttendanceDeadline } from "../Location Verification and Attendance Session Management/useAttendanceDeadline";
 import AttendanceReport from "../Location Verification and Attendance Session Management/AttendanceReport";
 import { enableNotifications, listenForNotifications, notificationsAvailable } from "./notifications";
-import { AccountView, SignInView } from "../User and System Management/AccountViews";
+import { AccountView, SignInView, hasResetCode } from "../User and System Management/AccountViews";
 
 export default function Dashboard() {
   const [data, setData] = useState(null),
@@ -35,7 +35,6 @@ export default function Dashboard() {
     [edit, setEdit] = useState(null),
     [notice, setNotice] = useState(null),
     [busy, setBusy] = useState(false),
-    [login, setLogin] = useState({ email: "", password: "" }),
     [announcement, setAnnouncement] = useState(null);
   const inFlight = useRef(false);
   const sessionVersion = useRef(0);
@@ -70,8 +69,7 @@ export default function Dashboard() {
     refresh().catch((e) => setNotice(e.message));
     const t = setInterval(
       () =>
-        refresh().catch((e) =>
-          setNotice("Connection lost: " + e.message),
+        refresh().catch((e) => setNotice(e.message),
         ),
       15000,
     );
@@ -129,25 +127,28 @@ export default function Dashboard() {
         {banner}
       </main>
     );
-  if (!data)
+  if (!data || hasResetCode())
     return (
       <SignInView
-        banner={banner}
-        busy={busy}
-        login={login}
-        setLogin={setLogin}
-        onSubmit={(e) => {
-          e.preventDefault();
-          run(async () => {
-            await api("login", login);
-            setCourse("");
-            setSelected(null);
-            setPage("Overview");
-            await refresh();
-          });
+        authError={notice}
+        onAuthenticated={async () => {
+          setNotice(null);
+          setCourse("");
+          setSelected(null);
+          setPage("Overview");
+          await refresh();
         }}
       />
     );
+  async function logout() {
+    await run(async () => {
+      await api("logout");
+      sessionVersion.current += 1;
+      setData(null);
+      setEdit(null);
+      setAnnouncement(null);
+    });
+  }
   const nav = [
     ["Overview", LayoutDashboard],
     ["Timetable", CalendarDays],
@@ -218,16 +219,7 @@ export default function Dashboard() {
               type="button"
               className="secondary logout-button"
               disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  await api("logout", {});
-                  sessionVersion.current += 1;
-                  setData(null);
-                  setEdit(null);
-                  setAnnouncement(null);
-                  setLogin({ email: "", password: "" });
-                })
-              }
+              onClick={logout}
             >
               <LogOut size={16} aria-hidden="true" /> Log out
             </button>
@@ -496,7 +488,7 @@ export default function Dashboard() {
         {teacher && page === "Reports" && (
           <AttendanceReport courses={courses} sessions={data.sessions} />
         )}
-        {page === "Account" && <AccountView user={data.user} run={run} />}
+        {page === "Account" && <AccountView key={data.user.id} user={data.user} onRefresh={refresh} onLogout={logout} />}
       </main>
       {edit && (
         <SessionForm

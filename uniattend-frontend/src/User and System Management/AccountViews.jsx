@@ -1,93 +1,120 @@
-import { GraduationCap } from "lucide-react";
-import { Field } from "./FormElements";
+import { useCallback, useEffect, useState } from "react";
+import AuthPage from "./AuthPage";
+import AccountSettings from "./AccountSettings";
+import {
+  authMessage,
+  registerFirebase,
+  requestPasswordReset,
+  verifyResetCode,
+  resetPassword,
+  requestEmailChange,
+} from "./firebase";
 import { api } from "./api";
+import "./ModuleAccount.css";
 
-export function SignInView({ banner, busy, login, setLogin, onSubmit }) {
+function readResetCode() {
+  const params = new URLSearchParams(window.location.search);
+  return params.get("mode") === "resetPassword" ? params.get("oobCode") || "" : "";
+}
+
+export const hasResetCode = () => Boolean(readResetCode());
+
+function clearResetCode() {
+  const url = new URL(window.location.href);
+  if (!readResetCode()) return;
+  for (const key of ["mode", "oobCode", "apiKey", "lang", "continueUrl"]) {
+    url.searchParams.delete(key);
+  }
+  window.history.replaceState(window.history.state, "", url);
+}
+
+export function SignInView({ authError, onAuthenticated }) {
+  const [resetCode, setResetCode] = useState(readResetCode);
+  const clearCode = useCallback(() => {
+    clearResetCode();
+    setResetCode("");
+  }, []);
   return (
-    <main className="login">
-      <section className="login-story">
-        <GraduationCap size={52} />
-        <h1>
-          Every class.
-          <br />
-          Every student.
-          <br />
-          <em>Accounted for.</em>
-        </h1>
-        <p>Your courses, timetable and attendance in one place.</p>
-      </section>
-      <section className="login-card">
-        <div className="brand">
-          <GraduationCap /> UniAttend
-        </div>
-        <h2>Welcome back</h2>
-        <p>Sign in to your student or lecturer account.</p>
-        {banner}
-        <form onSubmit={onSubmit}>
-          <Field label="Email">
-            <input
-              type="email"
-              autoComplete="username"
-              required
-              value={login.email}
-              onChange={(e) => setLogin({ ...login, email: e.target.value })}
-            />
-          </Field>
-          <Field label="Password">
-            <input
-              type="password"
-              autoComplete="current-password"
-              required
-              value={login.password}
-              onChange={(e) =>
-                setLogin({ ...login, password: e.target.value })
-              }
-            />
-          </Field>
-          <button disabled={busy}>Sign in</button>
-        </form>
-      </section>
+    <main className="ua-account">
+      <AuthPage
+        authError={authError}
+        onLogin={async (credentials) => {
+          await api("login", credentials);
+          await onAuthenticated();
+        }}
+        onRegister={async (profile, password) => {
+          await registerFirebase(profile.email, password);
+          await api("account/register", profile);
+          await onAuthenticated();
+        }}
+        onResetPassword={requestPasswordReset}
+        onVerifyResetCode={verifyResetCode}
+        onConfirmResetPassword={resetPassword}
+        initialResetCode={resetCode}
+        onClearResetCode={clearCode}
+      />
     </main>
   );
 }
 
-export function AccountView({ user, run }) {
+const themeQuery = "(prefers-color-scheme: dark)";
+
+export function AccountView({ user, onRefresh, onLogout }) {
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem("uniattend-account-theme") || "system";
+    } catch {
+      return "system";
+    }
+  });
+  const [systemDark, setSystemDark] = useState(() => matchMedia(themeQuery).matches);
+  useEffect(() => {
+    const query = matchMedia(themeQuery);
+    const update = (event) => setSystemDark(event.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
   return (
-    <section className="panel">
-      <h2>Change password</h2>
-      <p>
-        {user.name} · {user.email}
-      </p>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const form = e.target;
-          run(async () => {
-            await api("password", Object.fromEntries(new FormData(form)));
-            form.reset();
-          });
+    <div className="ua-account" data-theme={theme === "system" ? (systemDark ? "dark" : "light") : theme}>
+      <AccountSettings
+        currentUser={user}
+        theme={theme}
+        onThemeChange={(value) => {
+          setTheme(value);
+          try {
+            localStorage.setItem("uniattend-account-theme", value);
+          } catch {
+            // The selected theme remains active for this visit.
+          }
         }}
-      >
-        <Field label="Current password">
-          <input
-            type="password"
-            name="current"
-            autoComplete="current-password"
-            required
-          />
-        </Field>
-        <Field label="New password (10–128 characters)">
-          <input
-            type="password"
-            name="password"
-            autoComplete="new-password"
-            minLength={10}
-            maxLength={128}
-            required
-          />
-        </Field>
-        <button>Change password</button>
-      </form>
-    </section>
+        onUpdateProfile={async (profile, password) => {
+          try {
+            const emailChanged = profile.email !== (user.email || "").toLowerCase();
+            if (emailChanged) {
+              await requestEmailChange(profile.email, password);
+            }
+            await api("account/profile", { name: profile.name, department: profile.department });
+            await onRefresh();
+            return {
+              message: emailChanged
+                ? "Profile saved. Check your new email address for the verification link, then sign in again."
+                : "Profile updated successfully.",
+            };
+          } catch (error) {
+            return { error: authMessage(error) };
+          }
+        }}
+        onChangePassword={async (current, password) => {
+          try {
+            await api("password", { current, password });
+            return {};
+          } catch (error) {
+            return { error: error.message };
+          }
+        }}
+        onLogout={onLogout}
+      />
+    </div>
   );
 }

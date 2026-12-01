@@ -8,6 +8,11 @@ import {
   EmailAuthProvider,
   reauthenticateWithCredential,
   updatePassword,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  verifyPasswordResetCode,
+  confirmPasswordReset,
+  verifyBeforeUpdateEmail,
 } from "firebase/auth";
 // Firebase web configuration is public app metadata, not an administrator credential.
 export const firebaseConfig = {
@@ -73,3 +78,29 @@ export function authMessage(e) {
   );
 }
 // Analytics is intentionally not initialized: attendance does not require tracking.
+
+export async function registerFirebase(email, password) {
+  await authReady;
+  try {
+    await createUserWithEmailAndPassword(auth, email, password);
+  } catch (error) {
+    if (error.code !== "auth/email-already-in-use") throw error;
+    // Finish registration if Firebase sign-up succeeded on an earlier attempt.
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch {
+      throw error;
+    }
+  }
+}
+
+export const requestPasswordReset = (email) => sendPasswordResetEmail(auth, email);
+export const verifyResetCode = (code) => verifyPasswordResetCode(auth, code);
+export const resetPassword = (code, password) => confirmPasswordReset(auth, code, password);
+
+export async function requestEmailChange(email, password) {
+  const user = auth.currentUser;
+  if (!user?.email) throw new Error("Please sign in again.");
+  await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+  await verifyBeforeUpdateEmail(user, email);
+}

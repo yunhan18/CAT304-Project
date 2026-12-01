@@ -8,7 +8,7 @@ export default defineConfig(({ mode }) => {
   );
   const proxy = {
     "/api": process.env.VITE_API_PROXY_TARGET || VITE_API_PROXY_TARGET ||
-      `http://127.0.0.1:${process.env.PORT || 8000}`,
+      `http://127.0.0.1:${process.env.PORT || 8001}`,
   };
   const port = Number(process.env.VITE_DEV_PORT || VITE_DEV_PORT || 5174);
 

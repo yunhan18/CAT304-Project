@@ -1,5 +1,6 @@
 import express from "express";
-import { configureAccess } from "./User and System Management/access.js";
+import { configureAccess, requireProfile } from "./User and System Management/access.js";
+import { accountRoutes } from "./User and System Management/accountRoutes.js";
 import { dashboardRoutes } from "./System Dashboard and Lecturer Dashboard/dashboardRoutes.js";
 import { attendanceRoutes } from "./Location Verification and Attendance Session Management/attendanceRoutes.js";
 import { reportRoutes } from "./Location Verification and Attendance Session Management/reportRoutes.js";
@@ -7,6 +8,8 @@ import { ApiError } from "./Location Verification and Attendance Session Managem
 
 export const app = express();
 configureAccess(app);
+app.use(accountRoutes);
+app.use("/api", requireProfile);
 app.use(dashboardRoutes);
 app.use(reportRoutes);
 app.use(attendanceRoutes);

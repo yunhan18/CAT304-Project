@@ -51,7 +51,7 @@ export async function loadDashboardState(u) {
   announcements.sort((a, b) => b.created - a.created);
   sessions.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
   return {
-    user: { id: u.id, name: u.name, role: u.role, email: u.email },
+    user: { id: u.id, name: u.name, role: u.role, email: u.email, idNumber: u.idNumber, department: u.department },
     courses,
     sessions,
     announcements,

@@ -61,8 +61,11 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
     if (action === "checkin") await attempt(req.uid, validId(data.id));
     const result = await db.runTransaction(async (tx) => {
       // Profiles and course authorization are reread in the same transaction as writes.
-      const ud = await tx.get(col("users").doc(req.uid));
+      const ud = await tx.get(req.profileRef);
       requireValue(ud.exists, "Profile not found", 403);
+      if (req.profileRef.parent.id === col("moduleUsers").id) {
+        requireValue(ud.data().status === "Active", "Account is inactive", 403);
+      }
       const u = { ...ud.data(), id: ud.id };
       let courseCode,
         old,
