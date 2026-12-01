@@ -1,220 +1,116 @@
 import { useState } from "react";
+import { UserRound, ShieldCheck } from "lucide-react";
 
-export default function AccountSettings({
-  currentUser,
-  theme,
-  onThemeChange,
-  onUpdateProfile,
-  onChangePassword,
-  onLogout,
-}) {
-  const [profile, setProfile] = useState({
-    name: currentUser.name || "",
-    email: currentUser.email || "",
-    department: currentUser.department || "",
-  });
+export default function AccountSettings({ currentUser, onUpdateProfile, onChangePassword }) {
+    const student = currentUser.role === "student";
+    const [profile, setProfile] = useState({ name: currentUser.name || "", email: currentUser.email || "", department: currentUser.department || "" });
+    const [emailPassword, setEmailPassword] = useState("");
+    const [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" });
+    const [profileStatus, setProfileStatus] = useState(null);
+    const [passwordStatus, setPasswordStatus] = useState(null);
+    const [saving, setSaving] = useState(false);
+    const [changing, setChanging] = useState(false);
+    const emailChanged = !student && profile.email.trim().toLowerCase() !== (currentUser.email || "").toLowerCase();
+    const dirty = profile.name.trim() !== (currentUser.name || "") || emailChanged || (!student && profile.department.trim() !== (currentUser.department || ""));
+    const initials = (currentUser.name || "User").trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 
-  const [emailPassword, setEmailPassword] = useState("");
-
-  const emailChanged = profile.email.trim().toLowerCase() !== (currentUser.email || "").toLowerCase();
-
-  const [passwords, setPasswords] = useState({
-    current: "",
-    next: "",
-    confirm: "",
-  });
-
-  const [statusMsg, setStatusMsg] = useState({ type: "", text: "" });
-
-  const handleProfileSave = async (e) => {
-    e.preventDefault();
-    if (!profile.name.trim() || !profile.email.trim()) {
-      setStatusMsg({ type: "error", text: "Name and email cannot be empty." });
-      return;
+    async function handleProfileSave(e) {
+        e.preventDefault();
+        if (saving) return;
+        setProfileStatus(null);
+        if (!profile.name.trim() || (!student && !profile.email.trim())) {
+            setProfileStatus({ type: "error", text: "Enter a valid display name and email." });
+            return;
+        }
+        setSaving(true);
+        try {
+            const result = await onUpdateProfile({ name: profile.name.trim(), email: student ? currentUser.email : profile.email.trim().toLowerCase(), department: student ? currentUser.department : profile.department.trim() }, emailPassword);
+            setProfileStatus(result.error ? { type: "error", text: result.error } : { type: "success", text: result.message || "Profile updated successfully." });
+            if (!result.error) setEmailPassword("");
+        } catch (error) { setProfileStatus({ type: "error", text: error.message }); }
+        finally { setSaving(false); }
     }
-    const result = await onUpdateProfile({
-      ...currentUser,
-      name: profile.name.trim(),
-      email: profile.email.trim().toLowerCase(),
-      department: profile.department.trim(),
-    }, emailPassword);
-    if (result.error) {
-      setStatusMsg({ type: "error", text: result.error });
-      return;
-    }
-    setEmailPassword("");
-    setStatusMsg({ type: "success", text: result.message || "Profile updated successfully." });
-  };
 
-  const handlePasswordSave = async (e) => {
-    e.preventDefault();
-    if (passwords.next.length < 10 || passwords.next.length > 128) {
-      setStatusMsg({ type: "error", text: "Use 10 to 128 characters for the new password." });
-      return;
+    async function handlePasswordSave(e) {
+        e.preventDefault();
+        if (changing) return;
+        setPasswordStatus(null);
+        if (passwords.next.length < 10 || passwords.next.length > 128) {
+            setPasswordStatus({ type: "error", text: "Use 10 to 128 characters for the new password." }); return;
+        }
+        if (passwords.next !== passwords.confirm) {
+            setPasswordStatus({ type: "error", text: "New passwords do not match." }); return;
+        }
+        setChanging(true);
+        try {
+            const result = await onChangePassword(passwords.current, passwords.next);
+            setPasswordStatus(result.error ? { type: "error", text: result.error } : { type: "success", text: "Password changed successfully." });
+            if (!result.error) setPasswords({ current: "", next: "", confirm: "" });
+        } catch (error) { setPasswordStatus({ type: "error", text: error.message }); }
+        finally { setChanging(false); }
     }
-    if (passwords.next !== passwords.confirm) {
-      setStatusMsg({ type: "error", text: "New passwords do not match." });
-      return;
-    }
-    const result = await onChangePassword(
-      passwords.current,
-      passwords.next
-    );
-    if (result.error) {
-      setStatusMsg({ type: "error", text: result.error });
-      return;
-    }
-    setPasswords({ current: "", next: "", confirm: "" });
-    setStatusMsg({ type: "success", text: "Password changed successfully." });
-  };
 
-  return (
-    <div className="ua-page">
-      <div className="ua-page-header">
-        <div>
-          <h2>Account Settings</h2>
-          <p className="ua-muted">Manage your appearance preferences, profile, and security.</p>
+    function status(message) {
+        return message && <div role={message.type === "error" ? "alert" : "status"} className={`ua-alert ua-alert-${message.type}`}>{message.text}</div>;
+    }
+
+    return (
+        <div className="ua-page ua-settings-redesign">
+            <p className="ua-muted ua-settings-intro">Manage your personal information and password.</p>
+            <section className="ua-card ua-identity-card" aria-label="Account summary">
+                <div className="ua-identity-avatar">{initials}</div>
+                <div className="ua-identity-main">
+                    <h2>{currentUser.name}</h2>
+                    <p>{student ? "Student" : "Lecturer"}{currentUser.department ? ` · ${currentUser.department}` : ""}</p>
+                    <span className="ua-university-name">Universiti Sains Malaysia</span>
+                </div>
+            </section>
+            <div className="ua-settings-grid">
+                <section className="ua-card">
+                    <div className="ua-settings-heading">
+                        <div className="ua-settings-icon"><UserRound size={21} /></div>
+                        <div><h3>Personal information</h3><p className="ua-muted">Your account and academic details.</p></div>
+                    </div>
+                    <form onSubmit={handleProfileSave} className="ua-form">
+                        <div className="ua-field">
+                            <label htmlFor="profile-name">Display name</label>
+                            <input id="profile-name" value={profile.name} maxLength={120} autoComplete="name" required onChange={(e) => setProfile({ ...profile, name: e.target.value })} />
+                        </div>
+                        <div className="ua-field">
+                            <label htmlFor="profile-id">{student ? "Matric number" : "Staff ID"}</label>
+                            <input id="profile-id" value={currentUser.idNumber || ""} readOnly />
+                        </div>
+                        <div className="ua-field">
+                            <label htmlFor="profile-email">Email address</label>
+                            <input id="profile-email" type="email" value={student ? currentUser.email || "" : profile.email} readOnly={student} required onChange={(e) => { if (!student) setProfile({ ...profile, email: e.target.value }); }} />
+                        </div>
+                        <div className="ua-field">
+                            <label htmlFor="profile-department">Faculty / School</label>
+                            <input id="profile-department" value={student ? currentUser.department || "" : profile.department} maxLength={120} readOnly={student} onChange={(e) => { if (!student) setProfile({ ...profile, department: e.target.value }); }} />
+                        </div>
+                        {!student && emailChanged && <div className="ua-field">
+                            <label htmlFor="email-password">Current password</label>
+                            <input id="email-password" type="password" autoComplete="current-password" value={emailPassword} onChange={(e) => setEmailPassword(e.target.value)} required />
+                        </div>}
+                        {status(profileStatus)}
+                        <div className="ua-settings-actions"><button type="submit" className="ua-btn ua-btn-primary" disabled={!dirty || saving}>{saving ? "Saving…" : "Save changes"}</button></div>
+                    </form>
+                </section>
+                <section className="ua-card">
+                    <div className="ua-settings-heading">
+                        <div className="ua-settings-icon"><ShieldCheck size={21} /></div>
+                        <div><h3>Password &amp; security</h3><p className="ua-muted">Keep your account secure.</p></div>
+                    </div>
+                    <form onSubmit={handlePasswordSave} className="ua-form">
+                        <div className="ua-field"><label htmlFor="current-password">Current password</label><input id="current-password" type="password" placeholder="Enter current password" autoComplete="current-password" value={passwords.current} onChange={(e) => setPasswords({ ...passwords, current: e.target.value })} required /></div>
+                        <div className="ua-field"><label htmlFor="new-password">New password</label><input id="new-password" type="password" placeholder="Enter new password" autoComplete="new-password" minLength={10} maxLength={128} value={passwords.next} onChange={(e) => setPasswords({ ...passwords, next: e.target.value })} required /></div>
+                        <div className="ua-field"><label htmlFor="confirm-password">Confirm new password</label><input id="confirm-password" type="password" placeholder="Re-enter new password" autoComplete="new-password" value={passwords.confirm} onChange={(e) => setPasswords({ ...passwords, confirm: e.target.value })} required /></div>
+                        <div className="ua-password-note"><ShieldCheck size={16} /><span>Your new password must contain 10–128 characters.</span></div>
+                        {status(passwordStatus)}
+                        <div className="ua-settings-actions"><button type="submit" className="ua-btn ua-btn-primary" disabled={changing}>{changing ? "Updating…" : "Update password"}</button></div>
+                    </form>
+                </section>
+            </div>
         </div>
-        <button type="button" className="ua-btn ua-btn-danger" onClick={onLogout}>
-          Sign Out
-        </button>
-      </div>
-
-      {statusMsg.text && (
-        <div className={`ua-alert ua-alert-${statusMsg.type}`}>{statusMsg.text}</div>
-      )}
-
-      <div className="ua-settings-grid">
-        {/* Appearance / Theme Card */}
-        <section className="ua-card">
-          <h3>Appearance</h3>
-          <p className="ua-muted">Choose how UniAttend looks on this device.</p>
-
-          <div className="ua-theme-options">
-            {[
-              { id: "light", label: "Light Mode", desc: "Bright surfaces with high contrast" },
-              { id: "dark", label: "Dark Mode", desc: "Low-glare dark surfaces for night use" },
-              { id: "system", label: "System Default", desc: "Follows your OS appearance setting" },
-            ].map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                className={`ua-theme-card ${theme === opt.id ? "selected" : ""}`}
-                onClick={() => onThemeChange(opt.id)}
-              >
-                <div className={`ua-theme-preview ua-preview-${opt.id}`} />
-                <strong>{opt.label}</strong>
-                <span className="ua-muted">{opt.desc}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {/* Profile Information */}
-        <section className="ua-card">
-          <h3>Profile Information</h3>
-          <form onSubmit={handleProfileSave} className="ua-form">
-            <div className="ua-form-row">
-              <div className="ua-field">
-                <label>ID Number</label>
-                <input type="text" value={currentUser.idNumber || ""} disabled />
-              </div>
-              <div className="ua-field">
-                <label>Role</label>
-                <input
-                  type="text"
-                  value={currentUser.role.charAt(0).toUpperCase() + currentUser.role.slice(1)}
-                  disabled
-                />
-              </div>
-            </div>
-
-            <div className="ua-field">
-              <label>Full Name</label>
-              <input
-                type="text"
-                value={profile.name}
-                onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-                required
-              />
-            </div>
-
-            <div className="ua-field">
-              <label>Email</label>
-              <input
-                type="email"
-                value={profile.email}
-                onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-                required
-              />
-            </div>
-
-            <div className="ua-field">
-              <label>Faculty / Department</label>
-              <input
-                type="text"
-                value={profile.department}
-                onChange={(e) => setProfile({ ...profile, department: e.target.value })}
-              />
-            </div>
-
-            {emailChanged && (
-              <div className="ua-field">
-                <label htmlFor="verify-email-password">Current password to change email</label>
-                <input
-                  id="verify-email-password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={emailPassword}
-                  onChange={(e) => setEmailPassword(e.target.value)}
-                  required
-                />
-              </div>
-            )}
-
-            <button type="submit" className="ua-btn ua-btn-primary">
-              Save Profile
-            </button>
-          </form>
-        </section>
-
-        {/* Password Change */}
-        <section className="ua-card">
-          <h3>Change Password</h3>
-          <form onSubmit={handlePasswordSave} className="ua-form">
-            <div className="ua-field">
-              <label>Current Password</label>
-              <input
-                type="password"
-                value={passwords.current}
-                onChange={(e) => setPasswords({ ...passwords, current: e.target.value })}
-                required
-              />
-            </div>
-            <div className="ua-field">
-              <label>New Password</label>
-              <input
-                type="password"
-                value={passwords.next}
-                onChange={(e) => setPasswords({ ...passwords, next: e.target.value })}
-                required
-              />
-            </div>
-            <div className="ua-field">
-              <label>Confirm New Password</label>
-              <input
-                type="password"
-                value={passwords.confirm}
-                onChange={(e) => setPasswords({ ...passwords, confirm: e.target.value })}
-                required
-              />
-            </div>
-            <button type="submit" className="ua-btn ua-btn-primary">
-              Update Password
-            </button>
-          </form>
-        </section>
-      </div>
-    </div>
-  );
+    );
 }
