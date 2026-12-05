@@ -1,0 +1,21 @@
+# Python virtual environment
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Environment variables
+.env
+
+# Allow the configuration template
+!.env.example
+
+# AI model files
+models/
+*.onnx
+
+# Private facial testing data
+test_images/
+*.npy
+*.npz
