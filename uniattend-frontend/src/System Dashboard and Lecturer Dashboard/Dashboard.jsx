@@ -268,8 +268,11 @@ export default function Dashboard() {
               <h2>
                 {teacher ? "Your teaching courses" : "Your registered courses"}
               </h2>
-              <small>Select a course to view attendance</small>
+              {courses.length > 0 && <small>Select a course to view attendance</small>}
             </div>
+            {courses.length === 0 && (
+              <p>{teacher ? "No courses are assigned to your account yet." : "You are not enrolled in any courses yet."}</p>
+            )}
             <div className="course-grid">
               {courses.map((c, i) => (
                   <button
@@ -323,6 +326,7 @@ export default function Dashboard() {
             </section>
             <section className="panel">
               <h2>Latest announcements</h2>
+              {data.announcements.length === 0 && <p>No announcements yet.</p>}
               {data.announcements
                 .slice(0, 3)
                 .map((a) => (
