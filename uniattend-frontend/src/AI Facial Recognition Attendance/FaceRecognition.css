@@ -1,0 +1,74 @@
+
+.face-registration {
+    margin-top: 20px;
+}
+
+.face-status {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 16px 0;
+}
+
+.face-registered {
+    color: #15803d;
+    background: #dcfce7;
+    padding: 6px 12px;
+    border-radius: 20px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.face-unregistered {
+    color: #92400e;
+    background: #fef3c7;
+    padding: 6px 12px;
+    border-radius: 20px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.face-camera {
+    margin-top: 20px;
+    max-width: 480px;
+}
+
+.face-camera-container {
+    position: relative;
+    overflow: hidden;
+    border-radius: 12px;
+    background: #111827;
+    aspect-ratio: 4 / 3;
+}
+
+.face-camera-container video {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+    transform: scaleX(-1);
+}
+
+.face-camera-guide {
+    position: absolute;
+    top: 10%;
+    left: 25%;
+    width: 50%;
+    height: 80%;
+    border: 3px dashed #5eead4;
+    border-radius: 50%;
+    pointer-events: none;
+    box-sizing: border-box;
+}
+
+.face-camera p {
+    text-align: center;
+    margin: 12px 0;
+}
+
+.face-registration button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}

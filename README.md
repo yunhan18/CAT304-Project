@@ -71,7 +71,3 @@ python test_api.py
 Enter the AI service key when prompted.
 
 Note: Do not commit `.env`, `.venv` or `test_images`.
-
-Current status: AI engine, FastAPI service, Express backend
-communication, Firebase facial profile storage and
-authenticated registration status API completed.
