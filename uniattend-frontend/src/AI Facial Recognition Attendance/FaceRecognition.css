@@ -72,3 +72,69 @@
     align-items: center;
     gap: 8px;
 }
+
+/* Facial landmark overlay */
+
+.face-landmark-canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    pointer-events: none;
+}
+
+.face-detection-status {
+    margin: 12px 0;
+    text-align: center;
+}
+
+.face-detection-success {
+    color: #15803d;
+    font-weight: 600;
+}
+
+.face-detection-warning {
+    color: #b45309;
+    font-weight: 600;
+}
+
+
+/* Blink challenge */
+
+.face-blink-challenge {
+    margin: 16px 0;
+    padding: 16px;
+    border: 1px solid #d1d5db;
+    border-radius: 12px;
+    text-align: center;
+}
+
+.face-blink-challenge h4 {
+    margin: 0 0 8px;
+}
+
+.face-blink-count {
+    font-size: 28px;
+    font-weight: 700;
+    color: #0d9488;
+    margin: 12px 0;
+}
+
+.face-blink-progress {
+    width: 100%;
+    height: 12px;
+    accent-color: #0d9488;
+}
+
+.face-blink-scores {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 20px;
+    margin-top: 12px;
+    font-size: 13px;
+    color: #6b7280;
+}
