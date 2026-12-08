@@ -1,10 +1,11 @@
 import { Router } from "express";
+import { FieldValue } from "firebase-admin/firestore";
 import { createHash, randomInt } from "node:crypto";
 import { db, col } from "../User and System Management/firebase.js";
 import { notifyStudents } from "../System Dashboard and Lecturer Dashboard/notifications.js";
 import {
   requireValue, seconds, id, validId, text, stamp, authorize, role,
-  active, hashPassword, rotateSecret, makeQr, validateSession, applyAttendance, setAttendanceEnabled,
+  active, hashPassword, rotateSecret, makeQr, validateSession, weeklyDates, applyAttendance, setAttendanceEnabled,
 } from "./attendanceRules.js";
 
 export const attendanceRoutes = Router();
@@ -46,6 +47,7 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
       [
         "session",
         "remove-session",
+        "cancel-session",
         "toggle",
         "qr",
         "session-password",
@@ -85,6 +87,7 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
           const d = await tx.get(ref);
           requireValue(d.exists, "Item not found", 404);
           old = { ...d.data(), id: d.id };
+          requireValue(!old.cancelledAt, "Class was cancelled", 409);
           requireValue(
             old.course === courseCode,
             "Course cannot change on an existing item",
@@ -101,32 +104,39 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
         const d = await tx.get(ref);
         requireValue(d.exists, "Session not found", 404);
         s = { ...d.data(), id: d.id };
+        requireValue(!s.cancelledAt, "Class was cancelled", 409);
         courseCode = s.course;
       }
       const cd = await tx.get(col("courses").doc(courseCode));
       course = cd.exists ? { ...cd.data(), code: cd.id } : null;
       authorize(u, course);
       if (action === "session") {
+        requireValue(!old || data.repeat === undefined, "Only new classes can repeat weekly");
+        const dates = weeklyDates(data.date, data.repeat);
         // Serialize scheduling across courses; concurrent creates cannot bypass conflict checks.
         const lock = col("locks").doc("schedule");
         await tx.get(lock);
         const daySessions = await tx.get(
-          col("sessions").where("date", "==", String(data.date)),
+          col("sessions").where("date", ">=", String(dates[0]))
+            .where("date", "<=", String(dates.at(-1))),
         );
-        const password = data.pw && !data.password &&
-          (data.regeneratePassword === true || !old?.pw || !old?.password_hash)
-          ? generatePassword()
-          : undefined;
-        const updated = validateSession(
-          password ? { ...data, password } : data,
-          old,
-          course,
-          daySessions.docs.map((d) => ({ ...d.data(), id: d.id })),
-        );
-        if (password) updated.display_password = password;
-        output = { ok: true, id: updated.id };
+        const scheduled = daySessions.docs.map((d) => ({ ...d.data(), id: d.id }));
+        const seriesId = data.repeat ? id() : null;
+        const now = seconds();
+        const sessions = dates.map((date) => {
+          const password = data.pw && !data.password &&
+            (data.regeneratePassword === true || !old?.pw || !old?.password_hash)
+            ? generatePassword()
+            : undefined;
+          if (seriesId) requireValue(stamp(date, data.start) > now, "Choose a weekly schedule that starts in the future");
+          const session = validateSession({ ...data, date, ...(password ? { password } : {}) }, old, course, scheduled, now);
+          if (seriesId) session.seriesId = seriesId;
+          if (password) session.display_password = password;
+          return session;
+        });
+        output = { ok: true, id: sessions[0].id, count: sessions.length };
         write = () => {
-          tx.set(col("sessions").doc(updated.id), updated);
+          for (const session of sessions) tx.set(col("sessions").doc(session.id), session);
           tx.set(lock, { updated: seconds(), nonce: id() });
         };
       } else if (action === "announcement") {
@@ -158,6 +168,11 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
             announcement: old.id,
             version: old.version,
           });
+      } else if (action === "cancel-session") {
+        role(u, "lecturer");
+        const now = seconds();
+        requireValue(now < stamp(s.date, s.start), "The class has already started", 409);
+        write = () => tx.update(ref, { cancelledAt: now, enabled: false, attendance_due: FieldValue.delete() });
       } else if (action === "remove-session") {
         role(u, "lecturer");
         write = () => tx.delete(ref);

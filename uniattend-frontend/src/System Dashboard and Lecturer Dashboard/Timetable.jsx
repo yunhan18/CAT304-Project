@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, MapPin, X } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, MapPin, X } from "lucide-react";
 import { Badge } from "../User and System Management/FormElements";
-import { campusDate, campusWeekStart, when } from "../User and System Management/campusTime";
+import { campusDate, campusWeekStart, scheduledWeek, when } from "../User and System Management/campusTime";
 import "./Timetable.css";
 
 const accents = ["purple", "green", "orange", "blue"];
@@ -24,6 +24,7 @@ const hourLabel = (hour) => `${hour % 12 || 12} ${hour % 24 < 12 ? "AM" : "PM"}`
 export default function Timetable({ courses, sessions, onSchedule, onAttendance }) {
   const [now, setNow] = useState(() => new Date());
   const [todayOnly, setTodayOnly] = useState(false);
+  const [selectedWeek, setSelectedWeek] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30000);
@@ -32,7 +33,8 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
 
   // Treat calendar dates as UTC midnights after computing the campus date.
   const today = campusDate(now.getTime());
-  const monday = campusWeekStart(today);
+  const monday = todayOnly ? campusWeekStart(today)
+    : selectedWeek ? campusWeekStart(selectedWeek) : scheduledWeek(sessions, today);
   const dates = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(monday);
     date.setUTCDate(date.getUTCDate() + index);
@@ -59,6 +61,11 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
     setSelectedId(null);
   }
 
+  function changeWeek(offset) {
+    setSelectedWeek(campusWeekStart(dates[0].key, offset).toISOString().slice(0, 10));
+    setSelectedId(null);
+  }
+
   return (
     <div className="timetable">
       <div className="timetable-toolbar">
@@ -70,6 +77,16 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
             Today
           </button>
         </div>
+        {!todayOnly && (
+          <div className="timetable-views" role="group" aria-label="Timetable week">
+            <button type="button" aria-label="Previous week" onClick={() => changeWeek(-1)}>
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
+            <button type="button" aria-label="Next week" onClick={() => changeWeek(1)}>
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         <span>
           {todayOnly
             ? dateLabel.format(visible[0].date)

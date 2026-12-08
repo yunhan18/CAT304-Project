@@ -3,7 +3,7 @@ import { col, db } from "../User and System Management/firebase.js";
 import { markUnrecordedAbsent, seconds, stamp } from "./attendanceRules.js";
 
 function needsFinalizing(session, now) {
-  return session && stamp(session.date, session.closes) <= now &&
+  return session && !session.cancelledAt && stamp(session.date, session.closes) <= now &&
     (session.attendance_due != null || session.records.some((record) => record.status === "Not marked"));
 }
 

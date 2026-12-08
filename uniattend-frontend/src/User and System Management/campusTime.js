@@ -7,6 +7,17 @@ export function campusWeekStart(date = campusDate(), offset = 0) {
   monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7 + offset * 7);
   return monday;
 }
+export function scheduledWeek(sessions, today = campusDate()) {
+  const monday = campusWeekStart(today);
+  const weekStart = monday.toISOString().slice(0, 10);
+  let next;
+  let previous;
+  for (const { date } of sessions) {
+    if (date >= weekStart && (!next || date < next)) next = date;
+    if (date < weekStart && (!previous || date > previous)) previous = date;
+  }
+  return next || previous ? campusWeekStart(next || previous) : monday;
+}
 export const when = (s) =>
   new Date(`${s.date}T${s.start}+08:00`).toLocaleDateString("en-MY", {
     timeZone: "Asia/Kuala_Lumpur",
