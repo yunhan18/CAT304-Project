@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { createFaceLandmarker } from "./FaceLandmarker.js";
 
-import { createBlinkDetector } from "./BlinkDetection.js";
+import { createLivenessDetector } from "./LivenessDetection.js";
+
+import { detectHeadMovement } from "./HeadMovementDetection.js";
 
 import "./FaceRecognition.css";
 
@@ -19,8 +21,10 @@ export default function FaceCamera({ onClose }) {
     const [modelReady, setModelReady] = useState(false);
     const [faceCount, setFaceCount] = useState(null);
     const [landmarkCount, setLandmarkCount] = useState(0);
-    const [blinkStatus, setBlinkStatus] = useState(null);
+    const [livenessStatus, setLivenessStatus] = useState(null);
+    const [headStatus, setHeadStatus] = useState(null);
 
+    const livenessDetectorRef = useRef(null);
 
     // Initialize webcam and MediaPipe
     useEffect(() => {
@@ -32,7 +36,8 @@ export default function FaceCamera({ onClose }) {
         let cancelled = false;
         let lastVideoTime = -1;
         let lastDetectionTime = -Infinity;
-        const blinkDetector = createBlinkDetector();
+        const livenessDetector = createLivenessDetector();
+        livenessDetectorRef.current = livenessDetector;
 
 
         // Draw facial landmarks on canvas
@@ -115,8 +120,12 @@ export default function FaceCamera({ onClose }) {
                     );
 
                     drawLandmarks(faces);
-                    const blinkResult = blinkDetector.update(result,timestamp);
-                    setBlinkStatus(blinkResult);
+
+                    const headResult = detectHeadMovement(result,video.videoWidth,video.videoHeight);
+                    setHeadStatus(headResult);
+                    
+                    const livenessResult = livenessDetector.update(result,headResult,timestamp);
+                    setLivenessStatus(livenessResult);
                 }
 
                 animationId =
@@ -230,10 +239,29 @@ export default function FaceCamera({ onClose }) {
 
             cancelled = true;
 
+            livenessDetector.reset();
+
+            if (
+                livenessDetectorRef.current === livenessDetector
+            ) {
+
+                livenessDetectorRef.current = null;
+            }
+
             releaseResources();
         };
 
     }, []);
+
+    function restartLiveness() {
+
+        if (livenessDetectorRef.current) {
+
+            setLivenessStatus(
+                livenessDetectorRef.current.reset()
+            );
+        }
+    }
 
 
     return (
@@ -285,7 +313,6 @@ export default function FaceCamera({ onClose }) {
 
             )}
 
-
             {modelReady && !error && (
 
                 <div className="face-detection-status">
@@ -331,67 +358,193 @@ export default function FaceCamera({ onClose }) {
 
             )}
 
+            {modelReady && !error && livenessStatus && (
+
+                <div className="face-liveness-challenge">
+
+                    <h4>Liveness Verification</h4>
+
+                    <div className="face-liveness-timer">
+
+                        Time remaining: {
+                            livenessStatus.remainingSeconds
+                        } seconds
+
+                    </div>
+
+                    <div className="face-blink-count">
+
+                        {livenessStatus.completedChallenges} /
+                        {livenessStatus.totalChallenges}
+
+                    </div>
+
+                    <progress
+                        className="face-blink-progress"
+                        value={
+                            livenessStatus.completedChallenges
+                        }
+                        max={
+                            livenessStatus.totalChallenges
+                        }
+                    />
+
+
+                    {livenessStatus.phase === "waiting" && (
+
+                        <p>
+                            Position your face inside the guide.
+                        </p>
+
+                    )}
+
+
+                    {livenessStatus.phase === "center" && (
+
+                        <p className="face-liveness-instruction">
+                            Please face forward.
+                        </p>
+
+                    )}
+
+
+                    {livenessStatus.phase === "action" && (
+
+                        <div className="face-liveness-instruction">
+
+                            {livenessStatus.currentChallenge
+                                === "blink" && (
+
+                                 <>
+                                    <p>Blink both eyes twice.</p>
+
+                                    <p>
+                                        Blinks: {
+                                            livenessStatus.blinkCount
+                                        } / 2
+                                    </p>
+                                </>
+
+                            )}
+
+                            {livenessStatus.currentChallenge
+                                === "left" && (
+
+                                <p>
+                                    Turn your head to the left
+                                    and hold briefly.
+                                </p>
+
+                            )}
+
+                            {livenessStatus.currentChallenge
+                                === "right" && (
+
+                                <p>
+                                    Turn your head to the right
+                                    and hold briefly.
+                                </p>
+
+                            )}
+
+                        </div>
+
+                    )}
+
+
+                    {livenessStatus.phase === "completed" && (
+
+                        <p className="face-detection-success">
+
+                            All liveness challenges completed!
+
+                        </p>
+
+                    )}
+
+
+                    {livenessStatus.phase === "expired" && (
+
+                        <p className="face-detection-warning">
+
+                            Time limit exceeded.
+                            Please restart the challenge.
+
+                        </p>
+
+                    )}
+
+
+                    <button
+                        type="button"
+                        className="ua-btn"
+                        onClick={restartLiveness}
+                    >
+                        Restart Challenge
+                    </button>
+
+                </div>
+
+            )}
+
+
             {modelReady && !error &&
-                faceCount === 1 && blinkStatus && (
+                faceCount === 1 && headStatus && (
 
-                <div className="face-blink-challenge">
+                <div className="face-head-movement">
 
-                <h4>Blink Challenge</h4>
-
-                <p>Please blink both eyes twice.</p>
-
-                <div className="face-blink-count">
-
-                    {blinkStatus.blinkCount} /
-                    {blinkStatus.requiredBlinks}
-
-                </div>
-
-                <progress
-                    className="face-blink-progress"
-                    value={blinkStatus.blinkCount}
-                    max={blinkStatus.requiredBlinks}
-                />
-
-                <div className="face-blink-scores">
-
-                    <span>
-                        Left eye: {
-                            blinkStatus.leftEyeScore
-                                ?.toFixed(2) ?? "N/A"
-                        }
-                    </span>
-
-                    <span>
-                        Right eye: {
-                            blinkStatus.rightEyeScore
-                                ?.toFixed(2) ?? "N/A"
-                        }
-                    </span>
-
-                </div>
-
-                {blinkStatus.completed ? (
-
-                    <p className="face-detection-success">
-                        Blink challenge completed successfully!
-                    </p>
-
-                ) : (
+                    <h4>Head Movement Detection</h4>
 
                     <p>
-                        {blinkStatus.eyeState === "closed"
-                            ? "Eyes closed"
-                            : blinkStatus.eyeState === "open"
-                                ? "Eyes open"
-                                : "Waiting for open eyes"}
+                        Turn your head slowly to the left
+                        and right.
                     </p>
 
-                )}
+                    <div className="face-head-directions">
 
-            </div>
+                        <span className={
+                            headStatus.direction === "left"
+                                ? "face-direction-active"
+                                : "face-direction"
+                        }>
+                            Left
+                        </span>
 
-        )}
+                        <span className={
+                            headStatus.direction === "center"
+                                ? "face-direction-active"
+                                : "face-direction"
+                        }>
+                            Center
+                        </span>
+
+                        <span className={
+                            headStatus.direction === "right"
+                                ? "face-direction-active"
+                                : "face-direction"
+                        }>
+                            Right
+                        </span>
+
+                    </div>
+
+                    <p className="face-head-score">
+
+                        Head score: {
+                            headStatus.headScore
+                                ?.toFixed(3) ?? "N/A"
+                        }
+
+                    </p>
+
+                    <p className="face-head-current">
+
+                        Current direction: {headStatus.direction}
+
+                    </p>
+                </div>
+            )}
+
 
             <button
                 type="button"
