@@ -1,0 +1,55 @@
+.uni-admin .admin-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 22px;
+}
+
+.uni-admin .admin-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+    gap: 14px;
+    align-items: end;
+    margin-bottom: 16px;
+}
+
+.uni-admin .admin-actions,
+.uni-admin .admin-roster-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.uni-admin .admin-roster-row {
+    justify-content: space-between;
+    padding: 8px 0;
+}
+
+.uni-admin .admin-table {
+    overflow-x: auto;
+}
+
+.uni-admin .admin-table table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.uni-admin .admin-table :is(td, th) {
+    padding: 10px;
+    text-align: left;
+    border-bottom: 1px solid #dce0ec;
+}
+
+.app-shell[data-theme="dark"] .uni-admin .admin-table :is(td, th) {
+    border-color: #38445e;
+}
+
+.uni-admin .admin-tabs button[aria-current="page"] {
+    background: #6b58d5;
+    color: white;
+}
+
+.uni-admin .admin-tabs button {
+    padding: 8px 13px;
+}

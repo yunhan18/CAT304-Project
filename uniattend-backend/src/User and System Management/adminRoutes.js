@@ -1,0 +1,367 @@
+import { Router } from "express";
+import { FieldValue } from "firebase-admin/firestore";
+import { auth, col, db } from "./firebase.js";
+import {
+    id, requireValue, seconds, stamp, text, validId, validateSession,
+} from "../Location Verification and Attendance Session Management/attendanceRules.js";
+
+import {
+    checkSemester, classCanMove, moveClass, proposedClass, requestDates, reviewScheduleRequest,
+} from "../Location Verification and Attendance Session Management/scheduleRequests.js";
+
+export const adminRoutes = Router();
+
+// The shared API middleware verifies Firebase ID tokens before these routes run.
+adminRoutes.get("/api/state", (req, res, next) => {
+    if (req.identity.admin !== true) return next();
+
+    const { uid, name, email } = req.identity;
+    res.json({
+        user: { id: uid, name: name || email || "Administrator", email, role: "admin" },
+        courses: [],
+        sessions: [],
+        announcements: [],
+    });
+});
+
+adminRoutes.use("/api/admin", (req, res, next) => {
+    requireValue(req.identity.admin === true, "Administrator access is required.", 403);
+    next();
+});
+
+adminRoutes.get("/api/admin/overview", async (req, res) => {
+    const [students, lecturers, courses, sessions] = await Promise.all([
+        col("users").where("role", "==", "student").count().get(),
+        col("users").where("role", "==", "lecturer").count().get(),
+        col("courses").count().get(),
+        col("sessions").count().get(),
+    ]);
+
+    res.json({
+        students: students.data().count,
+        lecturers: lecturers.data().count,
+        courses: courses.data().count,
+        sessions: sessions.data().count,
+    });
+});
+
+function isActive(profile) {
+    return profile?.status === undefined || profile.status === "Active";
+}
+
+function courseCode(value) {
+    return validId(text(value, 1, 32, "Course code").toUpperCase());
+}
+
+function scheduleLock() {
+    return col("locks").doc("schedule");
+}
+
+function upcoming(session, now) {
+    return !session.cancelledAt && stamp(session.date, session.end) > now;
+}
+
+adminRoutes.get("/api/admin/manage", async (req, res) => {
+    const today = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const [users, courses, sessions, semesters, requests] = await Promise.all([
+        col("users").get(),
+        col("courses").get(),
+        col("sessions").where("date", ">=", today).get(),
+        col("semesters").get(),
+        col("scheduleRequests").get(),
+    ]);
+    res.json({
+        semesters: semesters.docs.map((doc) => ({ ...doc.data(), id: doc.id }))
+            .sort((a, b) => b.startDate.localeCompare(a.startDate)),
+        requests: requests.docs.map((doc) => ({ ...doc.data(), id: doc.id }))
+            .sort((a, b) => b.createdAt - a.createdAt),
+        accounts: users.docs.map((doc) => {
+            const { name, email, role, idNumber, status = "Active" } = doc.data();
+            return { id: doc.id, name, email, role, idNumber, status };
+        }),
+        courses: courses.docs.map((doc) => {
+            const { name, lecturer, lecturer_id, semesterId, students } = doc.data();
+            return { code: doc.id, name, lecturer, lecturer_id, semesterId, students: students ?? [] };
+        }),
+        sessions: sessions.docs.map((doc) => {
+            const { course, date, start, end, room, cancelledAt } = doc.data();
+            return { id: doc.id, course, date, start, end, room, editable: Boolean(classCanMove(doc.data(), seconds())), cancelled: Boolean(cancelledAt) };
+        }).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)),
+    });
+});
+
+adminRoutes.post("/api/admin/account-status", async (req, res) => {
+    const uid = validId(req.body.uid);
+    const { status } = req.body;
+    requireValue(uid !== req.uid, "You cannot change your own account status.", 403);
+    requireValue(["Active", "Suspended"].includes(status), "Invalid account status.");
+    const account = await auth.getUser(uid);
+    requireValue(account.customClaims?.admin !== true, "Admin access must be managed separately.", 403);
+    const ref = col("users").doc(uid);
+    await db.runTransaction(async (tx) => {
+        const profile = (await tx.get(ref)).data();
+        requireValue(profile && ["student", "lecturer"].includes(profile.role), "Profile not found.", 404);
+        tx.update(ref, { status });
+    });
+    res.json({ ok: true });
+});
+
+adminRoutes.post("/api/admin/course", async (req, res) => {
+    const code = courseCode(req.body.code);
+    const name = text(req.body.name, 1, 150, "Course name");
+    const { editing } = req.body;
+    const semesterId = req.body.semesterId ? validId(req.body.semesterId) : "";
+    requireValue(typeof editing === "boolean", "Select whether to create or edit the course.");
+    const lecturerId = req.body.lecturerId ? validId(req.body.lecturerId) : "";
+    const ref = col("courses").doc(code);
+    await db.runTransaction(async (tx) => {
+        const lock = scheduleLock();
+        await tx.get(lock);
+        const course = (await tx.get(ref)).data();
+        requireValue(editing ? course : !course,
+            editing ? "Course not found." : "A course with this code already exists.", editing ? 404 : 409);
+        const lecturer = lecturerId ? (await tx.get(col("users").doc(lecturerId))).data() : null;
+        requireValue(!lecturerId || (lecturer?.role === "lecturer" &&
+            (isActive(lecturer) || course?.lecturer_id === lecturerId)), "Select an active lecturer.");
+        const semester = semesterId ? await tx.get(col("semesters").doc(semesterId)) : null;
+        requireValue(!semesterId || semester.exists, "Semester not found.", 404);
+        if (course && ((course.lecturer_id || "") !== lecturerId || (course.semesterId || "") !== semesterId)) {
+            const sessions = await tx.get(col("sessions").where("course", "==", code));
+            const now = seconds();
+            if ((course.lecturer_id || "") !== lecturerId) {
+                requireValue(!sessions.docs.some((doc) => upcoming(doc.data(), now)),
+                    "Cancel or finish upcoming classes before changing the lecturer.", 409);
+            }
+            checkSemester(semester?.data(), sessions.docs.filter((doc) => !doc.get("cancelledAt")).map((doc) => doc.get("date")));
+        }
+        tx.set(ref, {
+            name,
+            lecturer_id: lecturerId,
+            semesterId,
+            lecturer: lecturer?.name || "Unassigned",
+            students: course?.students ?? [],
+        }, { merge: true });
+        tx.set(lock, { nonce: id() });
+    });
+    res.json({ ok: true });
+});
+
+adminRoutes.post("/api/admin/class", async (req, res) => {
+    const { date, start, end, room } = proposedClass(req.body);
+    const { until, frequency } = req.body;
+    const code = courseCode(req.body.course);
+    requireValue(!frequency || ["once", "weekly", "monthly"].includes(frequency), "Invalid repeat frequency.");
+    requireValue(!["weekly", "monthly"].includes(frequency) || until, "Choose a repeat end date.");
+    const dates = requestDates(date, frequency === "once" ? undefined : until, frequency);
+    const count = await db.runTransaction(async (tx) => {
+        const lock = scheduleLock();
+        await tx.get(lock);
+        const course = (await tx.get(col("courses").doc(code))).data();
+        requireValue(course?.lecturer_id, "Assign a lecturer before scheduling this course.");
+        const lecturer = (await tx.get(col("users").doc(course.lecturer_id))).data();
+        requireValue(lecturer?.role === "lecturer" && isActive(lecturer), "The assigned lecturer is inactive.");
+        const semester = course.semesterId ? await tx.get(col("semesters").doc(course.semesterId)) : null;
+        checkSemester(semester?.data(), dates);
+        const scheduled = await tx.get(col("sessions").where("date", ">=", dates[0]).where("date", "<=", dates.at(-1)));
+        const existing = scheduled.docs.map((doc) => ({ ...doc.data(), id: doc.id }));
+        const now = seconds();
+        const seriesId = dates.length > 1 ? id() : null;
+        const classes = dates.map((day) => {
+            requireValue(stamp(day, start) > now, "Choose a future class start time.");
+            const session = validateSession({
+                course: code, date: day, start, end, room, opens: start, closes: end,
+                enabled: false, qr: false, gps: false, pw: false,
+            }, null, { ...course, code }, existing, now);
+            return seriesId ? { ...session, seriesId } : session;
+        });
+        for (const session of classes) tx.create(col("sessions").doc(session.id), session);
+        tx.set(lock, { nonce: id() });
+        return classes.length;
+    });
+    res.json({ ok: true, count });
+});
+
+adminRoutes.post("/api/admin/cancel-class", async (req, res) => {
+    const ref = col("sessions").doc(validId(req.body.id));
+    await db.runTransaction(async (tx) => {
+        const lock = scheduleLock();
+        await tx.get(lock);
+        const session = (await tx.get(ref)).data();
+        requireValue(session, "Class not found.", 404);
+        if (session.cancelledAt) return;
+        const now = seconds();
+        requireValue(classCanMove(session, now),
+            "The class or its attendance has already started.", 409);
+        tx.update(ref, { cancelledAt: now, enabled: false, attendance_due: FieldValue.delete() });
+        tx.set(lock, { nonce: id() });
+    });
+    res.json({ ok: true });
+});
+
+adminRoutes.post("/api/admin/enrollment", async (req, res) => {
+    const code = courseCode(req.body.course);
+    const { students, remove = false } = req.body;
+    requireValue(Array.isArray(students) && students.length > 0 && students.length <= 100 &&
+        typeof remove === "boolean", "Provide 1–100 student accounts.");
+    const ids = [...new Set(students.map(validId))];
+    await db.runTransaction(async (tx) => {
+        const lock = scheduleLock();
+        await tx.get(lock);
+        const ref = col("courses").doc(code);
+        const course = (await tx.get(ref)).data();
+        requireValue(course, "Course not found.", 404);
+        const users = await tx.getAll(...ids.map((uid) => col("users").doc(uid)));
+        requireValue(remove || users.every((doc) => doc.get("role") === "student" && isActive(doc.data())),
+            "All added accounts must be active students.");
+        const upcomingClasses = await tx.get(col("sessions").where("course", "==", code));
+        const now = seconds();
+        const roster = new Map((course.students ?? []).map((student) => [student.student, student]));
+        const added = users.filter((doc) => !roster.has(doc.id)).map((doc) => ({
+            student: doc.id, name: doc.get("name") || doc.id,
+        }));
+        const editable = upcomingClasses.docs.filter((doc) => {
+            const session = doc.data();
+            return !session.cancelledAt && !session.attendance_opened &&
+                now < Math.min(stamp(session.date, session.start), stamp(session.date, session.opens));
+        });
+        if (!remove && added.length && editable.length) {
+            const dates = editable.map((doc) => doc.get("date")).sort();
+            const other = await tx.get(col("sessions").where("date", ">=", dates[0]).where("date", "<=", dates.at(-1)));
+            const addedIds = new Set(added.map(({ student }) => student));
+            const conflicts = other.docs.map((doc) => doc.data()).filter((session) =>
+                session.course !== code && !session.cancelledAt &&
+                session.records.some((record) => addedIds.has(record.student)));
+            requireValue(!editable.some((doc) => conflicts.some((session) => {
+                const target = doc.data();
+                return session.date === target.date && target.start < session.end && target.end > session.start;
+            })), "Enrollment would create an overlapping class for a student.", 409);
+        }
+        requireValue(editable.length <= 450, "Too many upcoming sessions to update at once.");
+        if (remove) ids.forEach((uid) => roster.delete(uid));
+        else added.forEach((student) => roster.set(student.student, student));
+        tx.update(ref, { students: [...roster.values()] });
+        for (const doc of editable) {
+            const records = doc.get("records");
+            const enrolled = new Set(records.map((record) => record.student));
+            const updated = remove ? records.filter((record) => !ids.includes(record.student))
+                : [...records, ...added.filter((student) => !enrolled.has(student.student)).map((student) => ({
+                    ...student, status: "Not marked", reason: "", review_note: "", updated: null,
+                }))];
+            tx.update(doc.ref, { records: updated });
+        }
+        tx.set(lock, { nonce: id() });
+    });
+    res.json({ ok: true });
+});
+
+function dateKey(value, label) {
+    const key = text(value, 10, 10, label);
+    const date = new Date(key + "T00:00:00Z");
+    requireValue(Number.isFinite(+date) && date.toISOString().slice(0, 10) === key, `Invalid ${label}.`);
+    return key;
+}
+
+adminRoutes.post("/api/admin/semester", async (req, res) => {
+    const name = text(req.body.name, 1, 120, "Semester name");
+    const startDate = dateKey(req.body.startDate, "semester start date");
+    const endDate = dateKey(req.body.endDate, "semester end date");
+    requireValue(startDate <= endDate, "The semester end must be after its start.");
+    const ref = req.body.id ? col("semesters").doc(validId(req.body.id)) : col("semesters").doc(id());
+
+    await db.runTransaction(async (tx) => {
+        const lock = scheduleLock();
+        await tx.get(lock);
+        const duplicates = await tx.get(col("semesters").where("name", "==", name));
+        requireValue(!duplicates.docs.some((row) => row.id !== ref.id), "A semester with this name already exists.", 409);
+        if (req.body.id) {
+            requireValue((await tx.get(ref)).exists, "Semester not found.", 404);
+            const courses = await tx.get(col("courses").where("semesterId", "==", ref.id));
+            const sessions = await Promise.all(courses.docs.map((doc) =>
+                tx.get(col("sessions").where("course", "==", doc.id))));
+            checkSemester({ startDate, endDate }, sessions.flatMap((rows) =>
+                rows.docs.filter((doc) => !doc.get("cancelledAt")).map((doc) => doc.get("date"))));
+        }
+        tx.set(ref, { name, startDate, endDate });
+        tx.set(lock, { nonce: id() });
+    });
+    res.json({ ok: true });
+});
+
+adminRoutes.post("/api/admin/delete-semester", async (req, res) => {
+    const key = validId(req.body.id);
+    await db.runTransaction(async (tx) => {
+        const lock = scheduleLock();
+        await tx.get(lock);
+        const linked = await tx.get(col("courses").where("semesterId", "==", key).limit(1));
+        requireValue(linked.empty, "Reassign the semester’s courses before deleting it.", 409);
+        tx.delete(col("semesters").doc(key));
+        tx.set(lock, { nonce: id() });
+    });
+    res.json({ ok: true });
+});
+
+adminRoutes.post("/api/admin/delete-course", async (req, res) => {
+    const code = courseCode(req.body.code);
+    const ref = col("courses").doc(code);
+    await db.runTransaction(async (tx) => {
+        const lock = scheduleLock();
+        await tx.get(lock);
+        const course = (await tx.get(ref)).data();
+        requireValue(course, "Course not found.", 404);
+        const [sessions, announcements] = await Promise.all([
+            tx.get(col("sessions").where("course", "==", code).limit(1)),
+            tx.get(col("announcements").where("course", "==", code).limit(1)),
+        ]);
+        requireValue(!course.students?.length && sessions.empty && announcements.empty,
+            "Only an unused course without enrollments, classes, or announcements can be deleted.", 409);
+        tx.delete(ref);
+        tx.set(lock, { nonce: id() });
+    });
+    res.json({ ok: true });
+});
+
+adminRoutes.post("/api/admin/edit-class", async (req, res) => {
+    const key = validId(req.body.id);
+    const proposal = proposedClass(req.body);
+    await db.runTransaction(async (tx) => {
+        const session = (await tx.get(col("sessions").doc(key))).data();
+        requireValue(session, "Class not found.", 404);
+        const course = (await tx.get(col("courses").doc(session.course))).data();
+        requireValue(course?.lecturer_id && course.lecturer_id === session.lecturer_id,
+            "The course lecturer assignment changed.", 409);
+        await moveClass(tx, { ...session, id: key }, proposal, course, seconds());
+    });
+    res.json({ ok: true });
+});
+
+adminRoutes.post("/api/admin/review-schedule-request", reviewScheduleRequest);
+
+adminRoutes.post("/api/admin/lecturer-courses", async (req, res) => {
+    const lecturerId = validId(req.body.lecturerId);
+    const { codes } = req.body;
+    requireValue(Array.isArray(codes) && codes.length <= 100, "Select up to 100 courses.");
+    const selected = new Set(codes.map(courseCode));
+
+    await db.runTransaction(async (tx) => {
+        const lock = scheduleLock();
+        await tx.get(lock);
+        const lecturer = (await tx.get(col("users").doc(lecturerId))).data();
+        requireValue(lecturer?.role === "lecturer" && isActive(lecturer), "Select an active lecturer.");
+        const assigned = await tx.get(col("courses").where("lecturer_id", "==", lecturerId));
+        const targets = [...selected];
+        const requested = targets.length ? await tx.getAll(...targets.map((code) => col("courses").doc(code))) : [];
+        requireValue(requested.every((doc) => doc.exists), "One or more courses no longer exist.", 404);
+        const additions = requested.filter((doc) => doc.get("lecturer_id") !== lecturerId);
+        const removals = assigned.docs.filter((doc) => !selected.has(doc.id));
+        const changes = [...additions, ...removals];
+        requireValue(changes.length <= 100, "Change up to 100 course assignments at a time.");
+        const sessions = await Promise.all(changes.map((doc) => tx.get(col("sessions").where("course", "==", doc.id))));
+        const now = seconds();
+        requireValue(!sessions.some((rows) => rows.docs.some((doc) => upcoming(doc.data(), now))),
+            "Cancel or finish upcoming classes before changing their lecturer.", 409);
+        for (const course of additions) tx.update(course.ref, { lecturer_id: lecturerId, lecturer: lecturer.name || lecturerId });
+        for (const course of removals) tx.update(course.ref, { lecturer_id: "", lecturer: "Unassigned" });
+        if (changes.length) tx.set(lock, { nonce: id() });
+    });
+    res.json({ ok: true });
+});
