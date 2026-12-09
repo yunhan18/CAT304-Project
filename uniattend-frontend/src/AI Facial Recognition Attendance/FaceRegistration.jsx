@@ -14,6 +14,7 @@ export default function FaceRegistration() {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [cameraOpen, setCameraOpen] = useState(false);
+    const [consentGiven, setConsentGiven] = useState(false);
 
 
     // Check facial registration status
@@ -102,11 +103,57 @@ export default function FaceRegistration() {
 
                     </div>
 
+                    
                     {!registered && (
-                        <p className="ua-muted">
-                            Facial registration is required
-                            for facial attendance verification.
-                        </p>
+
+                        <div className="face-consent">
+
+                            <h4>Facial Data Consent</h4>
+
+                            <p>
+                                Facial recognition is used to verify
+                                your identity for attendance purposes.
+                            </p>
+
+                            <p>
+                                The completed registration system will
+                                store a numerical facial embedding
+                                instead of your original photograph.
+                            </p>
+
+                            <p>
+                                During this development stage, your
+                                captured image remains in your browser
+                                and is not uploaded or stored in the
+                                database.
+                            </p>
+
+                            <label className="face-consent-checkbox">
+
+                                <input
+                                    type="checkbox"
+                                    checked={consentGiven}
+                                    onChange={(event) => {
+
+                                        const accepted = event.target.checked;
+
+                                        setConsentGiven(accepted);
+
+                                        if (!accepted) {
+                                            setCameraOpen(false);
+                                        }
+                                    }}
+                                />
+
+                                <span>
+                                    I understand and agree to the
+                                    facial data processing described above.
+                                </span>
+
+                            </label>
+
+                        </div>
+
                     )}
 
                     {!registered && !cameraOpen && (
@@ -114,6 +161,7 @@ export default function FaceRegistration() {
                         <button
                             type="button"
                             className="ua-btn ua-btn-primary"
+                            disabled={!consentGiven}
                             onClick={() => setCameraOpen(true)}
                         >
                             <Camera size={18} />

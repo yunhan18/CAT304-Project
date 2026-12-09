@@ -20,9 +20,11 @@ export default function FaceCamera({ onClose }) {
 
     const [modelReady, setModelReady] = useState(false);
     const [faceCount, setFaceCount] = useState(null);
-    const [landmarkCount, setLandmarkCount] = useState(0);
     const [livenessStatus, setLivenessStatus] = useState(null);
     const [headStatus, setHeadStatus] = useState(null);
+    const [capturedImage, setCapturedImage] = useState(null);
+
+    const latestFrameRef = useRef(null);
 
     const livenessDetectorRef = useRef(null);
 
@@ -113,12 +115,6 @@ export default function FaceCamera({ onClose }) {
 
                     setFaceCount(faces.length);
 
-                    setLandmarkCount(
-                        faces.length === 1
-                            ? faces[0].length
-                            : 0
-                    );
-
                     drawLandmarks(faces);
 
                     const headResult = detectHeadMovement(result,video.videoWidth,video.videoHeight);
@@ -126,6 +122,20 @@ export default function FaceCamera({ onClose }) {
                     
                     const livenessResult = livenessDetector.update(result,headResult,timestamp);
                     setLivenessStatus(livenessResult);
+
+                    latestFrameRef.current = {
+                        faceCount: faces.length,
+                        direction: headResult.direction,
+                        completed: livenessResult.completed,
+                        timestamp: timestamp
+                    };
+
+
+                    // Discard captured image if verification is lost
+                    if (!livenessResult.completed || faces.length !== 1) {
+
+                        setCapturedImage(null);
+                    }
                 }
 
                 animationId =
@@ -239,6 +249,8 @@ export default function FaceCamera({ onClose }) {
 
             cancelled = true;
 
+            latestFrameRef.current = null;
+
             livenessDetector.reset();
 
             if (
@@ -255,12 +267,73 @@ export default function FaceCamera({ onClose }) {
 
     function restartLiveness() {
 
+        setCapturedImage(null);
+
+        latestFrameRef.current = null;
+
         if (livenessDetectorRef.current) {
 
             setLivenessStatus(
                 livenessDetectorRef.current.reset()
             );
         }
+    }
+
+
+    function captureFace() {
+
+        const video = videoRef.current;
+        const latest = latestFrameRef.current;
+
+
+        // Validate the current camera state
+        if (
+            !video ||
+            video.readyState < 2 ||
+            !video.videoWidth ||
+            !video.videoHeight ||
+            !latest ||
+            latest.faceCount !== 1 ||
+            !latest.completed ||
+            latest.direction !== "center" ||
+            performance.now() - latest.timestamp > 500
+        ) {
+
+            return;
+        }
+
+
+        // Create a temporary canvas
+        const canvas = document.createElement("canvas");
+
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+
+
+        const context = canvas.getContext("2d");
+
+        if (!context) return;
+
+
+        // Capture the current video frame
+        context.drawImage(
+            video,
+            0,
+            0,
+            canvas.width,
+            canvas.height
+        );
+
+
+        // Convert the captured frame into JPEG
+        const image = canvas.toDataURL(
+            "image/jpeg",
+            0.9
+        );
+
+
+        // Store temporarily for local preview
+        setCapturedImage(image);
     }
 
 
@@ -276,7 +349,11 @@ export default function FaceCamera({ onClose }) {
 
             )}
 
-            <div className="face-camera-container">
+            <div className={
+                `face-camera-container ${
+                    capturedImage ? "face-camera-captured" : ""
+                }`
+            }>
 
                 <video
                     ref={videoRef}
@@ -295,6 +372,14 @@ export default function FaceCamera({ onClose }) {
 
                     <div className="face-camera-guide" />
 
+                )}
+
+                {capturedImage && (
+                    <img
+                        className="face-captured-image"
+                        src={capturedImage}
+                        alt="Captured facial image"
+                    />
                 )}
 
             </div>
@@ -337,10 +422,6 @@ export default function FaceCamera({ onClose }) {
                             <p className="face-detection-success">
                                 Face detected successfully.
                             </p>
-
-                            <p>
-                                Facial landmarks: {landmarkCount}
-                            </p>
                         </>
 
                     )}
@@ -358,7 +439,9 @@ export default function FaceCamera({ onClose }) {
 
             )}
 
-            {modelReady && !error && livenessStatus && (
+            {modelReady && !error &&
+                livenessStatus &&
+                !livenessStatus.completed && (
 
                 <div className="face-liveness-challenge">
 
@@ -487,63 +570,70 @@ export default function FaceCamera({ onClose }) {
 
             )}
 
-
+            
             {modelReady && !error &&
-                faceCount === 1 && headStatus && (
+                faceCount === 1 &&
+                livenessStatus?.completed && (
 
-                <div className="face-head-movement">
+                <div className="face-capture-controls">
 
-                    <h4>Head Movement Detection</h4>
-
-                    <p>
-                        Turn your head slowly to the left
-                        and right.
+                    <p className="face-detection-success">
+                        Liveness verification completed!
                     </p>
 
-                    <div className="face-head-directions">
+                    {!capturedImage ? (
 
-                        <span className={
-                            headStatus.direction === "left"
-                                ? "face-direction-active"
-                                : "face-direction"
-                        }>
-                            Left
-                        </span>
+                        <>
+                            <p>Face forward to capture your image.</p>
 
-                        <span className={
-                            headStatus.direction === "center"
-                                ? "face-direction-active"
-                                : "face-direction"
-                        }>
-                            Center
-                        </span>
+                            <button
+                                type="button"
+                                className="ua-btn ua-btn-primary"
+                                disabled={
+                                    headStatus?.direction !== "center"
+                                }
+                                onClick={captureFace}
+                            >
+                                Capture Face
+                            </button>
+                        </>
 
-                        <span className={
-                            headStatus.direction === "right"
-                                ? "face-direction-active"
-                                : "face-direction"
-                        }>
-                            Right
-                        </span>
+                    ) : (
 
-                    </div>
+                        <>
+                            <p className="face-detection-success">
+                                Facial image captured successfully!
+                            </p>
 
-                    <p className="face-head-score">
+                            <p className="ua-muted">
+                                Preview only. Your image has not
+                                been uploaded or registered.
+                            </p>
 
-                        Head score: {
-                            headStatus.headScore
-                                ?.toFixed(3) ?? "N/A"
-                        }
+                            <button
+                                type="button"
+                                className="ua-btn"
+                                onClick={() => setCapturedImage(null)}
+                            >
+                                Retake Photo
+                            </button>
+                        </>
 
-                    </p>
+                    )}
 
-                    <p className="face-head-current">
+                    <button
+                        type="button"
+                        className="ua-btn"
+                        onClick={restartLiveness}
+                    >
+                        Restart Challenge
+                    </button>
 
-                        Current direction: {headStatus.direction}
-
-                    </p>
                 </div>
+
             )}
+
+
 
 
             <button

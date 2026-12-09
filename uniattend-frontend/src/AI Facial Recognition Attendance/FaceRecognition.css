@@ -220,3 +220,136 @@
 .face-liveness-challenge button {
     margin-top: 12px;
 }
+
+.face-registration .face-consent-checkbox {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 10px;
+    margin-top: 16px;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.face-registration .face-consent-checkbox input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    min-width: 17px;
+    flex: 0 0 17px;
+    margin: 2px 0 0;
+    padding: 0;
+    accent-color: #0d9488;
+}
+
+.face-registration .face-consent-checkbox span {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.5;
+    text-align: left;
+}
+
+
+/* Facial data consent */
+
+.face-consent {
+    margin: 16px 0;
+    padding: 16px;
+    border: 1px solid #d1d5db;
+    border-radius: 12px;
+}
+
+.face-consent h4 {
+    margin: 0 0 12px;
+}
+
+.face-consent p {
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.face-consent-checkbox {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 16px;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.face-consent-checkbox input {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+    accent-color: #0d9488;
+}
+
+.face-registration button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+
+/* Facial image capture */
+
+.face-capture-section {
+    margin: 16px 0;
+    padding: 16px;
+    border: 1px solid #d1d5db;
+    border-radius: 12px;
+    text-align: center;
+}
+
+.face-capture-section h4 {
+    margin: 0 0 12px;
+}
+
+.face-capture-preview {
+    margin-top: 16px;
+}
+
+.face-capture-preview img {
+    display: block;
+    width: 100%;
+    max-width: 320px;
+    height: auto;
+    margin: 0 auto;
+    border-radius: 10px;
+    transform: scaleX(-1);
+}
+
+/* Captured image in the existing camera area */
+
+.face-captured-image {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    transform: scaleX(-1);
+    display: block;
+}
+
+/* Hide live preview without removing video */
+
+.face-camera-captured video,
+.face-camera-captured .face-landmark-canvas,
+.face-camera-captured .face-camera-guide {
+    visibility: hidden;
+}
+
+/* Compact capture controls */
+
+.face-capture-controls {
+    margin-top: 12px;
+    text-align: center;
+}
+
+.face-capture-controls p {
+    margin: 8px 0;
+}
+
+.face-capture-controls button {
+    margin: 6px 4px;
+}
