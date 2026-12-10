@@ -12,12 +12,13 @@ import {
 export const adminRoutes = Router();
 
 // The shared API middleware verifies Firebase ID tokens before these routes run.
-adminRoutes.get("/api/state", (req, res, next) => {
+adminRoutes.get("/api/state", async (req, res, next) => {
     if (req.identity.admin !== true) return next();
 
     const { uid, name, email } = req.identity;
+    const profile = (await col("users").doc(uid).get()).data();
     res.json({
-        user: { id: uid, name: name || email || "Administrator", email, role: "admin" },
+        user: { id: uid, name: profile?.name || name || email || "Administrator", email: email || profile?.email, role: "admin" },
         courses: [],
         sessions: [],
         announcements: [],

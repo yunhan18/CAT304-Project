@@ -14,8 +14,8 @@ const app =
     });
 export const auth = getAuth(app);
 export const db = getFirestore(app);
-export const collections = {
-    users: "uniattendUsers",
+const collections = {
+    users: "users",
     courses: "uniattendCourses",
     semesters: "uniattendSemesters",
     scheduleRequests: "uniattendScheduleRequests",

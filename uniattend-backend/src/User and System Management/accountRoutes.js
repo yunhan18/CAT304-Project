@@ -32,6 +32,13 @@ accountRoutes.post("/api/account/register", async (req, res) => {
     );
     requireValue(idNumber && idNumber.length <= 64, "Enter a valid ID number", 400);
     requireValue(req.identity.email, "This sign-in has no email address", 400);
+    const domain = role === "student" ? "student.usm.my" : "usm.my";
+    const emailParts = req.identity.email.trim().toLowerCase().split("@");
+    requireValue(
+        emailParts.length === 2 && emailParts[0] && emailParts[1] === domain,
+        `Use your @${domain} email address to sign up.`,
+        400,
+    );
 
     const profile = col("users").doc(req.uid);
 

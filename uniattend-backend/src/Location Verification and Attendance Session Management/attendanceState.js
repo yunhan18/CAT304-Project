@@ -5,12 +5,18 @@ import { finalizeSession } from "./finalizeAttendance.js";
 export async function loadCourseAttendance(course, user) {
   const snapshots = await col("sessions").where("course", "==", course).get();
   const sessions = [];
+  const cancelledSessions = [];
   for (const snapshot of snapshots.docs) {
-    if (snapshot.get("cancelledAt")) continue;
-    if (user.role === "student" && !snapshot.get("records").some((record) => record.student === user.id))
+    if (user.role === "student" && !(snapshot.get("records") ?? []).some((record) => record.student === user.id))
       continue;
     const session = await finalizeSession(snapshot);
-    if (session && !session.cancelledAt) sessions.push(publicSession({ ...session, id: snapshot.id }, user));
+    if (!session) continue;
+    if (session.cancelledAt) {
+      const { course, date, start, end, room, cancelledAt } = session;
+      cancelledSessions.push({ id: snapshot.id, course, date, start, end, room, cancelledAt });
+    } else {
+      sessions.push(publicSession({ ...session, id: snapshot.id }, user));
+    }
   }
-  return sessions;
+  return { sessions, cancelledSessions };
 }

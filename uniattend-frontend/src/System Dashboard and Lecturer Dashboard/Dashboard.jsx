@@ -1,5 +1,5 @@
 import ClassChangeRequests from "../Location Verification and Attendance Session Management/ClassChangeRequests";
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
     GraduationCap,
     LayoutDashboard,
@@ -16,6 +16,7 @@ import {
     Sun,
     Moon,
     Monitor,
+    RefreshCw,
 } from "lucide-react";
 import "./Connected.css";
 import { Badge, Field } from "../User and System Management/FormElements";
@@ -70,6 +71,7 @@ export default function Dashboard() {
             if (version === sessionVersion.current) setData(d);
             return d;
         } catch (e) {
+            if (version !== sessionVersion.current) return;
             if (e.status === 401) setData(null);
             else throw e;
         } finally {
@@ -261,6 +263,12 @@ export default function Dashboard() {
                     <div className="header-actions">
                         <CampusClock />
                         {appearance}
+                        {["Overview", "Timetable", "Attendance"].includes(page) && (
+                            <button type="button" className="secondary" disabled={busy}
+                                    onClick={() => run(refresh)}>
+                                <RefreshCw size={16} aria-hidden="true" /> Refresh
+                            </button>
+                        )}
                         <button
                             type="button"
                             className="secondary logout-button"
@@ -423,7 +431,17 @@ export default function Dashboard() {
                     <Timetable
                         courses={courses}
                         sessions={data.sessions}
+                        cancelledSessions={data.cancelledSessions}
                         onSchedule={teacher ? () => setEdit({}) : undefined}
+                        onEdit={teacher ? setEdit : undefined}
+                        onCancel={teacher ? (session) => {
+                            if (!window.confirm(`Cancel only the ${session.course} class on ${session.date} at ${session.start}?`)) return;
+                            run(async () => {
+                                await api("cancel-session", { id: session.id });
+                                forgetSession(session.id);
+                                await refresh();
+                            });
+                        } : undefined}
                         onAttendance={(id) => {
                             setCourse("");
                             setPage("Attendance");

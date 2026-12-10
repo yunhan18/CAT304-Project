@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Field } from "./FormElements";
-import { downloadCSV, parseEnrollmentCSV } from "./portal";
+import { downloadCSV, parseEnrollmentCSV } from "./enrollmentCsv";
 
 export default function AdminEnrollment({ accounts, courses, busy, save, showError }) {
     const [code, setCode] = useState("");
@@ -84,10 +84,10 @@ export default function AdminEnrollment({ accounts, courses, busy, save, showErr
             <section className="panel">
                 <h2>Import enrollment CSV</h2>
                 <button type="button" className="secondary" onClick={() => downloadCSV(
-                    "sample-enrollments.csv",
-                    [["Matric", "Course 1", "Course 2"], ["123456", "CPC353", "CPC354"]],
+                    "enrollment-template.csv",
+                    [["Matric", "Course 1", "Course 2"]],
                 )}>Download CSV template</button>
-                <p>Example row: <code>123456,CPC353,CPC354</code>. Each matric number and course must already exist.</p>
+                <p>Enter an existing matric number and at least one existing course code on each row.</p>
                 <form className="admin-fields" onSubmit={importCSV}>
                     <Field label="CSV file">
                         <input type="file" accept=".csv,text/csv" required onChange={(event) => setFile(event.target.files?.[0] ?? null)} />

@@ -55,8 +55,8 @@ export function SessionForm({
     setV((previous) => ({
       ...previous,
       [key]: value,
-      ...(!existing && key === "start" && previous.opens === previous.start ? { opens: value } : {}),
-      ...(!existing && key === "end" && previous.closes === previous.end ? { closes: value } : {}),
+      ...(key === "start" && previous.opens === previous.start ? { opens: value } : {}),
+      ...(key === "end" && previous.closes === previous.end ? { closes: value } : {}),
       ...(key === "noRestriction" && value ? { qr: false, gps: false, pw: false } : {}),
     }));
   }

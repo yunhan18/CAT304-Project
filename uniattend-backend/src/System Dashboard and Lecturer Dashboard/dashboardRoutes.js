@@ -28,17 +28,17 @@ export async function loadDashboardState(u) {
       ...c,
       students:
         u.role === "lecturer"
-          ? c.students.map((r) => ({ id: r.student, name: r.name }))
+          ? (c.students ?? []).map((r) => ({ id: r.student, name: r.name }))
           : [],
     });
   }
   const courseData = await Promise.all(courses.map(async (c) => {
-    const [sessions, aa] = await Promise.all([
+    const [attendance, aa] = await Promise.all([
       loadCourseAttendance(c.code, u),
       col("announcements").where("course", "==", c.code).get(),
     ]);
     return {
-      sessions,
+      ...attendance,
       announcements: aa.docs.map((d) => ({ ...d.data(), id: d.id })),
     };
   }));
@@ -54,6 +54,7 @@ export async function loadDashboardState(u) {
     user: { id: u.id, name: u.name, role: u.role, email: u.email, idNumber: u.idNumber, department: u.department },
     courses,
     sessions,
+    cancelledSessions: courseData.flatMap((c) => c.cancelledSessions),
     announcements,
     serverTime: seconds(),
   };

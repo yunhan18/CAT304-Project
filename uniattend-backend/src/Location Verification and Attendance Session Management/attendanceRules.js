@@ -70,7 +70,7 @@ export function authorize(u, c) {
   requireValue(
     u.role === "lecturer"
       ? c.lecturer_id === u.id
-      : u.role === "student" && c.students.some((r) => r.student === u.id),
+      : u.role === "student" && (c.students ?? []).some((r) => r.student === u.id),
     "Access denied",
     403,
   );
@@ -170,7 +170,7 @@ export function publicSession(s, u, now = seconds()) {
   safe.attendanceClosed = attendance_closed_at != null || now >= stamp(s.date, s.closes);
   safe.attendanceOpened = attendance_opened === true || attendance_closed_at != null ||
     (!!s.enabled && now >= stamp(s.date, s.opens));
-  safe.records = s.records
+  safe.records = (s.records ?? [])
     .filter((r) => u.role === "lecturer" || r.student === u.id)
     .map((r) => ({
       ...r,
@@ -228,6 +228,9 @@ export function validateSession(data, old, c, otherSessions, now = seconds()) {
     "Invalid time",
   );
   requireValue(start < end, "Class end time must be after the class start time.");
+  if (old && (date !== old.date || start !== old.start)) {
+    requireValue(stamp(date, start) > now, "Choose a new class start time in the future.");
+  }
   requireValue(old || stamp(date, end) > now, "Choose a class end time that has not passed.");
   requireValue(
     opens < closes,

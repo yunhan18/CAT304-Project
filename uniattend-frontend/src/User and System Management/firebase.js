@@ -15,7 +15,7 @@ import {
   verifyBeforeUpdateEmail,
 } from "firebase/auth";
 // Firebase web configuration is public app metadata, not an administrator credential.
-export const firebaseConfig = {
+const firebaseConfig = {
   apiKey: "AIzaSyA1ci6ofSgUJyjQCplRVltfTHA9xPpiMC4",
   authDomain: "cat304-project-9a232.firebaseapp.com",
   projectId: "cat304-project-9a232",

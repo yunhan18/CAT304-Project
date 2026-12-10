@@ -5,7 +5,6 @@ import { campusDate, campusWeekStart, scheduledWeek, formatClassTime, when } fro
 import "./Timetable.css";
 
 const accents = ["purple", "green", "orange", "blue"];
-const courseAccents = { CPC353: "purple", CPC354: "green", CPC355: "orange", CPC356: "blue" };
 const dateLabel = new Intl.DateTimeFormat("en-MY", {
     day: "numeric", month: "short", timeZone: "UTC",
 });
@@ -21,7 +20,7 @@ const minutes = (time) => {
 };
 const hourLabel = (hour) => `${hour % 12 || 12} ${hour % 24 < 12 ? "AM" : "PM"}`;
 
-export default function Timetable({ courses, sessions, onSchedule, onAttendance }) {
+export default function Timetable({ courses, sessions, cancelledSessions = [], onSchedule, onAttendance, onEdit, onCancel }) {
     const [now, setNow] = useState(() => new Date());
     const [view, setView] = useState("week");
     const [selectedWeek, setSelectedWeek] = useState(null);
@@ -34,8 +33,9 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
 
     // Treat calendar dates as UTC midnights after computing the campus date.
     const today = campusDate(now.getTime());
+    const schedule = [...sessions, ...cancelledSessions];
     const monday = todayOnly ? campusWeekStart(today)
-        : selectedWeek ? campusWeekStart(selectedWeek) : scheduledWeek(sessions, today);
+        : selectedWeek ? campusWeekStart(selectedWeek) : scheduledWeek(schedule, today);
     const dates = Array.from({ length: 7 }, (_, index) => {
         const date = new Date(monday);
         date.setUTCDate(date.getUTCDate() + index);
@@ -43,9 +43,11 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
     });
     const visible = dates.filter(({ key }, index) => todayOnly
         ? key === today
-        : index < 5 || key === today || sessions.some((s) => s.date === key));
-    const classes = sessions.filter((s) => visible.some(({ key }) => key === s.date));
+        : index < 5 || key === today || schedule.some((s) => s.date === key));
+    const classes = schedule.filter((s) => visible.some(({ key }) => key === s.date));
     const details = classes.find((s) => s.id === selectedId);
+    const canAdjust = details && !details.cancelledAt && now.getTime() <
+        Date.parse(`${details.date}T${details.start}:00+08:00`);
     const startHour = Math.min(8, ...classes.map((s) => Math.floor(minutes(s.start) / 60)));
     const endHour = Math.max(19, ...classes.map((s) => Math.ceil(minutes(s.end) / 60)));
     const hours = Array.from({ length: endHour - startHour }, (_, index) => startHour + index);
@@ -54,7 +56,7 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
     const timeLine = position(time);
     const codes = new Set(classes.map((s) => s.course));
     const courseByCode = new Map(courses.map((course, index) => [
-        course.code, { ...course, accent: courseAccents[course.code] || accents[index % accents.length] },
+        course.code, { ...course, accent: accents[index % accents.length] },
     ]));
 
     function changeView(value) {
@@ -119,10 +121,16 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
                         </button>
                     </div>
                     <p>{when(details)} · {details.room} · {courseByCode.get(details.course)?.lecturer}</p>
-                    <p>Attendance {formatClassTime(details.opens)} – {formatClassTime(details.closes)} · {details.active ? "Open" : details.ended ? "Ended" : "Closed"}</p>
-                    <button className="secondary" onClick={() => onAttendance?.(details.id)}>
-                        View attendance <ArrowRight size={17} />
-                    </button>
+                    {details.cancelledAt ? <Badge>Cancelled</Badge> : <>
+                        <p>Attendance {formatClassTime(details.opens)} – {formatClassTime(details.closes)} · {details.active ? "Open" : details.ended ? "Ended" : "Closed"}</p>
+                        <div className="tt-class-actions">
+                            <button className="secondary" onClick={() => onAttendance?.(details.id)}>
+                                View attendance <ArrowRight size={17} />
+                            </button>
+                            {canAdjust && onEdit && <button className="secondary" onClick={() => onEdit(details)}>Edit this class</button>}
+                            {canAdjust && onCancel && <button className="secondary" onClick={() => onCancel(details)}>Cancel this class</button>}
+                        </div>
+                    </>}
                 </section>
             )}
             {!classes.length && <div className="timetable-empty"><CalendarDays size={24} /><strong>{todayOnly ? "No classes scheduled today" : "No classes scheduled this week"}</strong><span>Your scheduled classes will appear here.</span></div>}
@@ -137,7 +145,7 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
                                 return <button type="button" className="tt-agenda-event" key={s.id} aria-pressed={selectedId === s.id} onClick={() => setSelectedId(s.id)}>
                                     <span className="tt-agenda-time">{formatClassTime(s.start)}<small>{formatClassTime(s.end)}</small></span>
                                     <i className={`course-dot ${c?.accent || "purple"}`} />
-                                    <span className="tt-agenda-info"><small>{s.course}</small><strong>{c?.name || s.course}</strong><span><MapPin size={13} /> {s.room || "Venue pending"}</span>{c?.lecturer && <span><UserRound size={13} /> {c.lecturer}</span>}</span>
+                                    <span className="tt-agenda-info"><small>{s.course}{s.cancelledAt ? " · Cancelled" : ""}</small><strong>{c?.name || s.course}</strong><span><MapPin size={13} /> {s.room || "Venue pending"}</span>{c?.lecturer && <span><UserRound size={13} /> {c.lecturer}</span>}</span>
                                     <ChevronRight size={17} />
                                 </button>;
                             })}
@@ -173,7 +181,7 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
                                                     aria-label={`${s.course}, ${course?.name || s.course}, ${formatClassTime(s.start)} to ${formatClassTime(s.end)}, ${s.room}`}
                                                     aria-pressed={selectedId === s.id}
                                                     onClick={() => setSelectedId(s.id)}>
-                                                <small>{s.course}</small>
+                                                <small>{s.course}{s.cancelledAt ? " · Cancelled" : ""}</small>
                                                 <strong>{course?.name || s.course}</strong>
                                                 <span><Clock size={12} /> {formatClassTime(s.start)} – {formatClassTime(s.end)}</span>
                                                 <span><MapPin size={12} /> {s.room || "Venue pending"}</span>

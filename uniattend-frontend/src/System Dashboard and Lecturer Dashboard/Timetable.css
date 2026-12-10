@@ -27,6 +27,7 @@
 .tt-details { margin: 0; border-left: 4px solid var(--tt-primary); }
 .tt-details .section-heading { margin: 0 0 12px; }
 .tt-details h2 { margin-top: 7px; }
+.tt-class-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .calendar-container { border: 1px solid var(--tt-border); border-radius: 14px; background: var(--tt-surface); overflow: hidden; }
 .calendar-scroll { overflow-x: auto; }
 .calendar-grid { --hour-height: 92px; display: grid; grid-template-columns: 72px repeat(var(--days), minmax(130px, 1fr)); grid-template-rows: auto calc(var(--hours) * var(--hour-height)); min-width: 100%; }
