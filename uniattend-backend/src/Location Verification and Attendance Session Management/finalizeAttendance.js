@@ -3,8 +3,8 @@ import { col, db } from "../User and System Management/firebase.js";
 import { markUnrecordedAbsent, seconds, stamp } from "./attendanceRules.js";
 
 function needsFinalizing(session, now) {
-  return session && stamp(session.date, session.closes) <= now &&
-    (session.attendance_due != null || session.records.some((record) => record.status === "Not marked"));
+  return session && !session.cancelledAt && stamp(session.date, session.closes) <= now &&
+    (session.attendance_due != null || (session.records ?? []).some((record) => record.status === "Not marked"));
 }
 
 export async function finalizeSession(snapshot, now = seconds()) {
@@ -16,7 +16,7 @@ export async function finalizeSession(snapshot, now = seconds()) {
     if (!needsFinalizing(session, now)) return session;
 
     const updated = stamp(session.date, session.closes);
-    const records = markUnrecordedAbsent(session.records, updated);
+    const records = markUnrecordedAbsent(session.records ?? [], updated);
     transaction.update(snapshot.ref, { records, attendance_due: FieldValue.delete() });
     return { ...session, records };
   });

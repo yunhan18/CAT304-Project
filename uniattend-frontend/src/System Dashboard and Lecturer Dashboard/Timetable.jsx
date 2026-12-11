@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, MapPin, X, CalendarDays, ChevronLeft, ChevronRight, Clock, List, LayoutGrid, Plus, UserRound } from "lucide-react";
 import { Badge } from "../User and System Management/FormElements";
-import { campusDate, campusWeekStart, when } from "../User and System Management/campusTime";
+import { campusDate, campusWeekStart, scheduledWeek, formatClassTime, when } from "../User and System Management/campusTime";
 import "./Timetable.css";
 
 const accents = ["purple", "green", "orange", "blue"];
@@ -20,10 +20,10 @@ const minutes = (time) => {
 };
 const hourLabel = (hour) => `${hour % 12 || 12} ${hour % 24 < 12 ? "AM" : "PM"}`;
 
-export default function Timetable({ courses, sessions, onSchedule, onAttendance }) {
+export default function Timetable({ courses, sessions, cancelledSessions = [], onSchedule, onAttendance, onEdit, onCancel }) {
     const [now, setNow] = useState(() => new Date());
     const [view, setView] = useState("week");
-    const [weekOffset, setWeekOffset] = useState(0);
+    const [selectedWeek, setSelectedWeek] = useState(null);
     const todayOnly = view === "today";
     const [selectedId, setSelectedId] = useState(null);
     useEffect(() => {
@@ -33,7 +33,9 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
 
     // Treat calendar dates as UTC midnights after computing the campus date.
     const today = campusDate(now.getTime());
-    const monday = campusWeekStart(today, todayOnly ? 0 : weekOffset);
+    const schedule = [...sessions, ...cancelledSessions];
+    const monday = todayOnly ? campusWeekStart(today)
+        : selectedWeek ? campusWeekStart(selectedWeek) : scheduledWeek(schedule, today);
     const dates = Array.from({ length: 7 }, (_, index) => {
         const date = new Date(monday);
         date.setUTCDate(date.getUTCDate() + index);
@@ -41,9 +43,11 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
     });
     const visible = dates.filter(({ key }, index) => todayOnly
         ? key === today
-        : index < 5 || key === today || sessions.some((s) => s.date === key));
-    const classes = sessions.filter((s) => visible.some(({ key }) => key === s.date));
+        : index < 5 || key === today || schedule.some((s) => s.date === key));
+    const classes = schedule.filter((s) => visible.some(({ key }) => key === s.date));
     const details = classes.find((s) => s.id === selectedId);
+    const canAdjust = details && !details.cancelledAt && now.getTime() <
+        Date.parse(`${details.date}T${details.start}:00+08:00`);
     const startHour = Math.min(8, ...classes.map((s) => Math.floor(minutes(s.start) / 60)));
     const endHour = Math.max(19, ...classes.map((s) => Math.ceil(minutes(s.end) / 60)));
     const hours = Array.from({ length: endHour - startHour }, (_, index) => startHour + index);
@@ -57,15 +61,14 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
 
     function changeView(value) {
         setView(value);
-        if (value === "today") setWeekOffset(0);
         setSelectedId(null);
     }
     function changeWeek(offset) {
         if (todayOnly) setView("week");
-        setWeekOffset(offset);
+        setSelectedWeek(campusWeekStart(dates[0].key, offset).toISOString().slice(0, 10));
         setSelectedId(null);
     }
-    const range = todayOnly ? dateLabel.format(visible[0].date) : `${dateLabel.format(dates[0].date)} – ${dateLabel.format(dates[6].date)}, ${dates[6].date.getUTCFullYear()}`;
+    const range = todayOnly ? dateLabel.format(visible[0].date) + `, ${visible[0].date.getUTCFullYear()}` : `${dateLabel.format(dates[0].date)} – ${dateLabel.format(dates[6].date)}, ${dates[6].date.getUTCFullYear()}`;
 
     // Allocate side-by-side lanes for overlapping sessions within each day.
     function eventLanes(key) {
@@ -95,10 +98,10 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
             </div>
             <div className="timetable-toolbar">
                 <div className="tt-week-nav">
-                    <button type="button" className="secondary tt-arrow" aria-label="Previous week" onClick={() => changeWeek(weekOffset - 1)}><ChevronLeft size={18} /></button>
+                    <button type="button" className="secondary tt-arrow" aria-label="Previous week" onClick={() => changeWeek(-1)}><ChevronLeft size={18} /></button>
                     <div className="tt-date-range"><strong>{range}</strong><small>Malaysia time · GMT+8</small></div>
-                    <button type="button" className="secondary tt-arrow" aria-label="Next week" onClick={() => changeWeek(weekOffset + 1)}><ChevronRight size={18} /></button>
-                    <button type="button" className="secondary tt-this-week" onClick={() => { changeView("week"); changeWeek(0); }}>This week</button>
+                    <button type="button" className="secondary tt-arrow" aria-label="Next week" onClick={() => changeWeek(1)}><ChevronRight size={18} /></button>
+                    <button type="button" className="secondary tt-this-week" onClick={() => { changeView("week"); setSelectedWeek(today); }}>This week</button>
                 </div>
                 <div className="timetable-views" role="group" aria-label="Timetable view">
                     <button type="button" aria-pressed={view === "week"} onClick={() => changeView("week")}><LayoutGrid size={15} /> Week</button>
@@ -118,10 +121,16 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
                         </button>
                     </div>
                     <p>{when(details)} · {details.room} · {courseByCode.get(details.course)?.lecturer}</p>
-                    <p>Attendance {details.opens}–{details.closes} · {details.active ? "Open" : details.ended ? "Ended" : "Closed"}</p>
-                    <button className="secondary" onClick={() => onAttendance?.(details.id)}>
-                        View attendance <ArrowRight size={17} />
-                    </button>
+                    {details.cancelledAt ? <Badge>Cancelled</Badge> : <>
+                        <p>Attendance {formatClassTime(details.opens)} – {formatClassTime(details.closes)} · {details.active ? "Open" : details.ended ? "Ended" : "Closed"}</p>
+                        <div className="tt-class-actions">
+                            <button className="secondary" onClick={() => onAttendance?.(details.id)}>
+                                View attendance <ArrowRight size={17} />
+                            </button>
+                            {canAdjust && onEdit && <button className="secondary" onClick={() => onEdit(details)}>Edit this class</button>}
+                            {canAdjust && onCancel && <button className="secondary" onClick={() => onCancel(details)}>Cancel this class</button>}
+                        </div>
+                    </>}
                 </section>
             )}
             {!classes.length && <div className="timetable-empty"><CalendarDays size={24} /><strong>{todayOnly ? "No classes scheduled today" : "No classes scheduled this week"}</strong><span>Your scheduled classes will appear here.</span></div>}
@@ -134,9 +143,9 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
                             {items.map((s) => {
                                 const c = courseByCode.get(s.course);
                                 return <button type="button" className="tt-agenda-event" key={s.id} aria-pressed={selectedId === s.id} onClick={() => setSelectedId(s.id)}>
-                                    <span className="tt-agenda-time">{s.start}<small>{s.end}</small></span>
+                                    <span className="tt-agenda-time">{formatClassTime(s.start)}<small>{formatClassTime(s.end)}</small></span>
                                     <i className={`course-dot ${c?.accent || "purple"}`} />
-                                    <span className="tt-agenda-info"><small>{s.course}</small><strong>{c?.name || s.course}</strong><span><MapPin size={13} /> {s.room || "Venue pending"}</span>{c?.lecturer && <span><UserRound size={13} /> {c.lecturer}</span>}</span>
+                                    <span className="tt-agenda-info"><small>{s.course}{s.cancelledAt ? " · Cancelled" : ""}</small><strong>{c?.name || s.course}</strong><span><MapPin size={13} /> {s.room || "Venue pending"}</span>{c?.lecturer && <span><UserRound size={13} /> {c.lecturer}</span>}</span>
                                     <ChevronRight size={17} />
                                 </button>;
                             })}
@@ -157,7 +166,7 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
                             <div className="calendar-hours">
                                 {hours.map((hour, index) => (
                                     <span key={hour} style={{ top: index * 100 / hours.length + "%" }}>
-                  {hourLabel(hour)}
+                  {hourLabel(hour)}{hour === 18 && <> –<br />{hourLabel(hour + 1)}</>}
                 </span>
                                 ))}
                             </div>
@@ -168,13 +177,13 @@ export default function Timetable({ courses, sessions, onSchedule, onAttendance 
                                         return (
                                             <button key={s.id} className={`calendar-event ${course?.accent || "purple"}`}
                                                     style={{ top: position(s.start) + "%", height: position(s.end) - position(s.start) + "%", left: `calc(${lane * 100 / count}% + 4px)`, width: `calc(${100 / count}% - 8px)` }}
-                                                    title={`${course?.name || s.course} · ${s.room} · ${s.start}–${s.end}`}
-                                                    aria-label={`${s.course}, ${course?.name || s.course}, ${s.start} to ${s.end}, ${s.room}`}
+                                                    title={`${course?.name || s.course} · ${s.room} · ${formatClassTime(s.start)} – ${formatClassTime(s.end)}`}
+                                                    aria-label={`${s.course}, ${course?.name || s.course}, ${formatClassTime(s.start)} to ${formatClassTime(s.end)}, ${s.room}`}
                                                     aria-pressed={selectedId === s.id}
                                                     onClick={() => setSelectedId(s.id)}>
-                                                <small>{s.course}</small>
+                                                <small>{s.course}{s.cancelledAt ? " · Cancelled" : ""}</small>
                                                 <strong>{course?.name || s.course}</strong>
-                                                <span><Clock size={12} /> {s.start}–{s.end}</span>
+                                                <span><Clock size={12} /> {formatClassTime(s.start)} – {formatClassTime(s.end)}</span>
                                                 <span><MapPin size={12} /> {s.room || "Venue pending"}</span>
                                                 {course?.lecturer && <span><UserRound size={12} /> {course.lecturer}</span>}
                                             </button>

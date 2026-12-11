@@ -63,8 +63,8 @@ export function usePortalTheme() {
     const [theme, setTheme] = useState(() => {
         try {
             const value = localStorage.getItem("uniattend-account-theme");
-            return ["light", "dark", "system"].includes(value) ? value : "system";
-        } catch { return "system"; }
+            return ["light", "dark", "system"].includes(value) ? value : "light";
+        } catch { return "light"; }
     });
     const [systemDark, setSystemDark] = useState(() => matchMedia(themeQuery).matches);
     useEffect(() => {

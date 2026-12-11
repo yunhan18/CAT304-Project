@@ -38,7 +38,7 @@ function Scanner({ onScan, onError }) {
             onScan(code.data);
           }
         }, 250);
-      } catch (e) {
+      } catch {
         onError(
           new Error(
             "Cannot access camera. Allow permission on HTTPS/localhost, or upload a QR image.",

@@ -32,6 +32,7 @@ export default function AuthPage({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const signupDomain = form.role === "lecturer" ? "usm.my" : "student.usm.my";
 
   useEffect(() => {
     if (!initialResetCode || !onVerifyResetCode) {
@@ -189,6 +190,11 @@ export default function AuthPage({
       setError("Please fill in all required fields.");
       return;
     }
+    const emailParts = email.split("@");
+    if (emailParts.length !== 2 || !emailParts[0] || emailParts[1] !== signupDomain) {
+      setError(`Use your @${signupDomain} email address to sign up.`);
+      return;
+    }
     if (form.password.length < 6) {
       setError("Password must be at least 6 characters.");
       return;
@@ -203,7 +209,7 @@ export default function AuthPage({
       email,
       idNumber: form.idNumber.trim().toUpperCase(),
       role: form.role, // "student" | "lecturer"
-      department: form.department.trim() || "Computer Science",
+      department: form.department.trim(),
     };
 
     setSubmitting(true);

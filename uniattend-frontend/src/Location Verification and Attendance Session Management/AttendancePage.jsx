@@ -31,16 +31,20 @@ export default function AttendancePage({
     setSelected(id);
   }
   function removeSession(session) {
-    if (!window.confirm(`Remove the ${session.course} class on ${session.date} at ${session.start} and all its attendance records? This cannot be undone.`)) return;
+    const upcoming = Date.now() < Date.parse(`${session.date}T${session.start}:00+08:00`);
+    const message = upcoming
+      ? `Cancel the ${session.course} class on ${session.date} at ${session.start}?`
+      : `Remove the ${session.course} class on ${session.date} at ${session.start} and all its attendance records? This cannot be undone.`;
+    if (!window.confirm(message)) return;
     run(async () => {
-      await api("remove-session", { id: session.id });
+      await api(upcoming ? "cancel-session" : "remove-session", { id: session.id });
       onRemoved(session.id);
       await refresh();
     });
   }
   return (
     <>
-      <WeeklyAttendance courses={courses} sessions={sessions} selected={chosen}
+      <WeeklyAttendance key={course} courses={courses} sessions={sessions} selected={chosen}
         course={course}
         onSelect={setSelected} lecturer={lecturer}
         onEdit={(id) => onEdit(sessions.find((session) => session.id === id))}

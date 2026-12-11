@@ -1,0 +1,162 @@
+import { useEffect, useState } from "react";
+import { BookOpen, CalendarDays, GraduationCap, LogOut, Presentation, RefreshCw, ShieldCheck } from "lucide-react";
+import { api } from "./api";
+import AdminMain from "./AdminMain";
+import AdminCourse from "./AdminCourse";
+import AdminClass from "./AdminClass";
+import AdminEnrollment from "./AdminEnrollment";
+import "./AdminPage.css";
+
+const pages = ["Overview", "Accounts", "Courses", "Classes", "Enrollments"];
+
+const metrics = [
+    { key: "students", label: "Student profiles", Icon: GraduationCap },
+    { key: "lecturers", label: "Lecturer profiles", Icon: Presentation },
+    { key: "courses", label: "Courses", Icon: BookOpen },
+    { key: "sessions", label: "Class sessions", Icon: CalendarDays },
+];
+const number = new Intl.NumberFormat("en-MY");
+
+export default function AdminPage({ user, theme, clock, appearance, busy, onLogout, notice }) {
+    const [page, setPage] = useState("Overview");
+    const [management, setManagement] = useState(null);
+    const [saving, setSaving] = useState(false);
+    const [message, setMessage] = useState("");
+    const [request, setRequest] = useState(0);
+    const [summary, setSummary] = useState(null);
+    const [error, setError] = useState("");
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+        let active = true;
+
+        const overview = page === "Overview";
+        api(overview ? "admin/overview" : "admin/manage").then((data) => {
+            if (!active) return;
+            if (overview) setSummary(data);
+            else setManagement(data);
+        }).catch((failure) => {
+            if (active) setError(failure.message);
+        }).finally(() => {
+            if (active) setLoading(false);
+        });
+
+        return () => { active = false; };
+    }, [page, request]);
+
+    function refresh() {
+        setLoading(true);
+        setError("");
+        setRequest((value) => value + 1);
+    }
+
+    async function save(action, data, success) {
+        setSaving(true);
+        setMessage("");
+        setError("");
+        let changed = 0;
+        try {
+            let result;
+            if (action === "enrollment-import") {
+                for (const batch of data.batches) {
+                    await api("admin/enrollment", batch);
+                    changed++;
+                }
+                result = { count: changed };
+            } else {
+                result = await api("admin/" + action, data);
+            }
+            setMessage(typeof success === "function" ? success(result) : success);
+            refresh();
+            return true;
+        } catch (failure) {
+            if (changed) {
+                setRequest((value) => value + 1);
+                setError(`Saved ${changed} course batch(es) before stopping. ${failure.message}`);
+            } else {
+                setError(failure.message);
+            }
+            return false;
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    return (
+        <div className="app-shell menu-collapsed" data-theme={theme}>
+            <aside>
+                <div className="sidebar-heading">
+                    <div className="brand" aria-label="UniAttend"><ShieldCheck /></div>
+                </div>
+            </aside>
+            <main className="workspace uni-admin">
+                <header>
+                    <h1>Admin {page.toLowerCase()}</h1>
+                    <div className="header-actions">
+                        {clock}
+                        {appearance}
+                        <button type="button" className="secondary logout-button" onClick={onLogout} disabled={busy}>
+                            <LogOut size={16} aria-hidden="true" /> Sign out
+                        </button>
+                    </div>
+                </header>
+                {notice}
+                <nav className="admin-tabs" aria-label="Admin pages">
+                    {pages.map((item) => (
+                        <button key={item} type="button" className={page === item ? "" : "secondary"}
+                                aria-current={page === item ? "page" : undefined} disabled={saving}
+                                onClick={() => {
+                                    if (item === page) return;
+                                    setPage(item);
+                                    setError("");
+                                    setMessage("");
+                                    setLoading(true);
+                                }}>{item}</button>
+                    ))}
+                </nav>
+                {error && <p role="alert" className="notice">{error}</p>}
+                {message && <p role="status" className="admin-status">{message}</p>}
+                {page !== "Overview" && loading && <p role="status">Loading…</p>}
+                {page !== "Overview" && !loading && management && (
+                    <>
+                        {page === "Accounts" && <AdminMain accounts={management.accounts} userId={user.id} busy={saving} save={save} />}
+                        {page === "Courses" && <AdminCourse {...management} busy={saving} save={save} />}
+                        {page === "Classes" && <AdminClass {...management} busy={saving} save={save} />}
+                        {page === "Enrollments" && <AdminEnrollment {...management} busy={saving} save={save} showError={setError} />}
+                    </>
+                )}
+                {page === "Overview" && <>
+                    <section className="overview-welcome">
+                        <div className="overview-welcome-content">
+                            <h2>Welcome, {user.name}</h2>
+                            <p>View the student and lecturer profiles, courses, and class sessions recorded in UniAttend.</p>
+                        </div>
+                        <div className="overview-illustration" aria-hidden="true">
+                            <ShieldCheck size={110} color="#b5e8ff" strokeWidth={1} />
+                        </div>
+                    </section>
+                    <section aria-labelledby="admin-summary">
+                        <div className="section-heading">
+                            <h2 id="admin-summary">System summary</h2>
+                            <button type="button" className="secondary" onClick={refresh} disabled={loading}>
+                                <RefreshCw size={16} aria-hidden="true" /> Refresh
+                            </button>
+                        </div>
+                        {loading && <p role="status">Loading summary…</p>}
+                        {summary && !error && (
+                            <div className="course-grid">
+                                {metrics.map(({ key, label, Icon }, index) => (
+                                    <article className={`panel course-card accent-${index}`} key={key}>
+                                        <span className="course-icon"><Icon size={20} aria-hidden="true" /></span>
+                                        <h3>{label}</h3>
+                                        <strong>{number.format(summary[key])}</strong>
+                                    </article>
+                                ))}
+                            </div>
+                        )}
+                    </section>
+                </>}
+            </main>
+        </div>
+    );
+}

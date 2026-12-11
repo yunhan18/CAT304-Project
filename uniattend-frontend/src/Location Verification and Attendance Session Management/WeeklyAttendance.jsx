@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, EllipsisVertical } from "lucide-react";
-import { campusWeekStart } from "../User and System Management/campusTime";
+import { campusWeekStart, scheduledWeek } from "../User and System Management/campusTime";
 import { CheckIn, submitCheckIn } from "./AttendanceVerification";
 
 const dateLabel = new Intl.DateTimeFormat("en-MY", {
@@ -35,7 +35,8 @@ export default function WeeklyAttendance({ courses, course, sessions, selected, 
       window.removeEventListener("scroll", close, true);
     };
   }, [menu]);
-  const monday = campusWeekStart(selected?.date ?? selectedWeek ?? undefined);
+  const week = selected?.date ?? selectedWeek;
+  const monday = week ? campusWeekStart(week) : scheduledWeek(sessions);
   const sunday = new Date(monday);
   sunday.setUTCDate(sunday.getUTCDate() + 6);
   const start = dateKey(monday);
@@ -162,7 +163,9 @@ export default function WeeklyAttendance({ courses, course, sessions, selected, 
                                 onReview(row.id);
                               }} autoFocus={busy}>Review</button>
                               <button type="button" className="plain session-remove" disabled={busy}
-                                onClick={() => onRemove(row)}>Remove</button>
+                                onClick={() => onRemove(row)}>
+                                {Date.now() < Date.parse(`${row.date}T${row.start}:00+08:00`) ? "Cancel class" : "Remove"}
+                              </button>
                             </div>,
                             document.body,
                           )}

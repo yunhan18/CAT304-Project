@@ -6,7 +6,7 @@ import {
   changeFirebasePassword,
 } from "./firebase";
 const base = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
-export async function apiFetch(path, options = {}) {
+async function apiFetch(path, options = {}) {
   await authReady;
   const user = auth.currentUser;
   if (!user) {

@@ -4,6 +4,11 @@ import { api } from "../User and System Management/api";
 import { campusWallTime } from "../User and System Management/campusTime";
 import { gps } from "./location";
 
+const weekdays = [
+  [1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"],
+  [5, "Friday"], [6, "Saturday"], [0, "Sunday"],
+];
+
 function defaultSchedule() {
   const quarterHour = 15 * 60 * 1000;
   // Represent Malaysia wall time as UTC so the defaults work in any browser timezone.
@@ -25,6 +30,9 @@ function defaultSchedule() {
 export function SessionForm({
   courses, existing, onClose, onSaved, feedback, busy, run, refresh,
 }) {
+  const [repeatWeekly, setRepeatWeekly] = useState(false);
+  const [repeatUntil, setRepeatUntil] = useState("");
+  const [repeatDays, setRepeatDays] = useState([]);
   const [v, setV] = useState(() =>
     existing
       ? existing
@@ -47,8 +55,8 @@ export function SessionForm({
     setV((previous) => ({
       ...previous,
       [key]: value,
-      ...(!existing && key === "start" && previous.opens === previous.start ? { opens: value } : {}),
-      ...(!existing && key === "end" && previous.closes === previous.end ? { closes: value } : {}),
+      ...(key === "start" && previous.opens === previous.start ? { opens: value } : {}),
+      ...(key === "end" && previous.closes === previous.end ? { closes: value } : {}),
       ...(key === "noRestriction" && value ? { qr: false, gps: false, pw: false } : {}),
     }));
   }
@@ -75,7 +83,9 @@ export function SessionForm({
           onSubmit={(e) => {
             e.preventDefault();
             run(async () => {
-              const saved = await api("session", v);
+              const saved = await api("session", repeatWeekly
+                ? { ...v, repeat: { until: repeatUntil, weekdays: repeatDays } }
+                : v);
               onSaved(saved.id);
               try {
                 await refresh();
@@ -132,6 +142,31 @@ export function SessionForm({
               />
             </Field>
           </div>
+          {!existing && (
+            <label className="check">
+              <input type="checkbox" checked={repeatWeekly} onChange={(e) => setRepeatWeekly(e.target.checked)} />
+              Repeat weekly
+            </label>
+          )}
+          {repeatWeekly && (
+            <fieldset>
+              <legend>Weekly schedule</legend>
+              <Field label="Repeat through">
+                <input type="date" required min={v.date} value={repeatUntil}
+                  onChange={(e) => setRepeatUntil(e.target.value)} />
+              </Field>
+              {weekdays.map(([day, label]) => (
+                <label className="check" key={day}>
+                  <input type="checkbox" checked={repeatDays.includes(day)}
+                    onChange={(e) => setRepeatDays((days) => e.target.checked
+                      ? [...days, day]
+                      : days.filter((selected) => selected !== day))} />
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {existing?.seriesId && <p>Changes apply only to this class.</p>}
           <div className="section-heading attendance-settings-heading">
             <h3>Attendance settings</h3>
             <label className="check">
@@ -213,7 +248,9 @@ export function SessionForm({
             </div>
           ))}
           {!!v.pw && <p>The session password appears in class details when attendance opens.</p>}
-          <button disabled={busy}>Save class</button>
+          <button disabled={busy || (repeatWeekly && repeatDays.length === 0)}>
+            {repeatWeekly ? "Save weekly classes" : "Save class"}
+          </button>
         </form>
       </section>
     </div>

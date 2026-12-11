@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import ClassChangeRequests from "../Location Verification and Attendance Session Management/ClassChangeRequests";
+import { useEffect, useRef, useState } from "react";
 import {
     GraduationCap,
     LayoutDashboard,
@@ -15,18 +16,38 @@ import {
     Sun,
     Moon,
     Monitor,
+    RefreshCw,
 } from "lucide-react";
 import "./Connected.css";
 import { Badge, Field } from "../User and System Management/FormElements";
 import { SessionForm } from "../Location Verification and Attendance Session Management/SessionManagement";
 import { api } from "../User and System Management/api";
-import { campusDate, when } from "../User and System Management/campusTime";
+import { formatCampusDate, formatCampusTime, when } from "../User and System Management/campusTime";
 import Timetable from "./Timetable";
+import AdminPage from "../User and System Management/AdminPage";
 import AttendancePage from "../Location Verification and Attendance Session Management/AttendancePage";
 import { useAttendanceDeadline } from "../Location Verification and Attendance Session Management/useAttendanceDeadline";
 import AttendanceReport from "../Location Verification and Attendance Session Management/AttendanceReport";
 import { enableNotifications, listenForNotifications, notificationsAvailable } from "./notifications";
 import { AccountView, SignInView, hasResetCode, usePortalTheme } from "../User and System Management/AccountViews";
+
+function CampusClock() {
+    const [now, setNow] = useState(() => new Date());
+
+    useEffect(() => {
+        const timer = setInterval(() => setNow(new Date()), 1000);
+        return () => clearInterval(timer);
+    }, []);
+
+    return (
+        <time className="campus-clock" dateTime={now.toISOString()} title="Malaysia Time (UTC+8)">
+            <Clock size={18} aria-hidden="true" />
+            <span><strong>{formatCampusTime(now)} <abbr title="Malaysia Time">MYT</abbr></strong>
+        <small>{formatCampusDate(now)}</small>
+      </span>
+        </time>
+    );
+}
 
 export default function Dashboard() {
     const [data, setData] = useState(null),
@@ -50,6 +71,7 @@ export default function Dashboard() {
             if (version === sessionVersion.current) setData(d);
             return d;
         } catch (e) {
+            if (version !== sessionVersion.current) return;
             if (e.status === 401) setData(null);
             else throw e;
         } finally {
@@ -154,12 +176,36 @@ export default function Dashboard() {
             setAnnouncement(null);
         });
     }
+    const appearance = (
+        <label className="portal-theme-control" title="Appearance">
+            <ThemeIcon size={17} aria-hidden="true" />
+            <select aria-label="Appearance" value={theme} onChange={(e) => changeTheme(e.target.value)}>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+                <option value="system">System</option>
+            </select>
+        </label>
+    );
+    if (data.user.role === "admin") {
+        return (
+            <AdminPage
+                key={data.user.id}
+                user={data.user}
+                theme={resolvedTheme}
+                clock={<CampusClock />}
+                appearance={appearance}
+                busy={busy}
+                onLogout={logout}
+                notice={banner}
+            />
+        );
+    }
     const nav = [
         ["Overview", LayoutDashboard],
         ["Timetable", CalendarDays],
         ["Attendance", ClipboardCheck],
         ["Announcements", Megaphone],
-        ...(teacher ? [["Reports", BarChart3]] : []),
+        ...(teacher ? [["Class Requests", CalendarDays], ["Reports", BarChart3]] : []),
         ["Account", Settings],
     ];
     return (
@@ -215,19 +261,14 @@ export default function Dashboard() {
                         <h1>{page}</h1>
                     </div>
                     <div className="header-actions">
-                        <div className="date">
-                            <Clock size={17} />
-                            {campusDate()}
-                            <small>Malaysia time · UTC+8</small>
-                        </div>
-                        <label className="portal-theme-control" title="Appearance">
-                            <ThemeIcon size={17} aria-hidden="true" />
-                            <select aria-label="Appearance" value={theme} onChange={(e) => changeTheme(e.target.value)}>
-                                <option value="light">Light</option>
-                                <option value="dark">Dark</option>
-                                <option value="system">System</option>
-                            </select>
-                        </label>
+                        <CampusClock />
+                        {appearance}
+                        {["Overview", "Timetable", "Attendance"].includes(page) && (
+                            <button type="button" className="secondary" disabled={busy}
+                                    onClick={() => run(refresh)}>
+                                <RefreshCw size={16} aria-hidden="true" /> Refresh
+                            </button>
+                        )}
                         <button
                             type="button"
                             className="secondary logout-button"
@@ -244,7 +285,7 @@ export default function Dashboard() {
                         Saving / checking…
                     </div>
                 )}
-                {page !== "Account" && page !== "Timetable" && page !== "Reports" &&
+                {page !== "Account" && page !== "Timetable" && page !== "Reports" && page !== "Class Requests" &&
                     page !== "Overview" && (
                         <div className="toolbar">
                             <Field label="Course">
@@ -279,9 +320,8 @@ export default function Dashboard() {
                     <>
                         <section className="overview-welcome">
                             <div className="overview-welcome-content">
-                                <span className="overview-eyebrow"><GraduationCap size={16} /> YOUR ACADEMIC SPACE</span>
                                 <h2>Welcome back, {data.user.name}!</h2>
-                                <p>{teacher ? "Manage your teaching schedule, monitor attendance and keep your students informed." : "Stay organised, keep track of your classes and make every lesson count."}</p>
+                                <p>{teacher ? "Manage your teaching schedule, monitor attendance and keep your students informed." : "Check your class schedule, attendance and latest announcements."}</p>
                                 <button type="button" className="overview-welcome-button" onClick={() => navigate("Timetable")}>
                                     <CalendarDays size={17} /> View timetable <ChevronRight size={17} />
                                 </button>
@@ -391,7 +431,17 @@ export default function Dashboard() {
                     <Timetable
                         courses={courses}
                         sessions={data.sessions}
+                        cancelledSessions={data.cancelledSessions}
                         onSchedule={teacher ? () => setEdit({}) : undefined}
+                        onEdit={teacher ? setEdit : undefined}
+                        onCancel={teacher ? (session) => {
+                            if (!window.confirm(`Cancel only the ${session.course} class on ${session.date} at ${session.start}?`)) return;
+                            run(async () => {
+                                await api("cancel-session", { id: session.id });
+                                forgetSession(session.id);
+                                await refresh();
+                            });
+                        } : undefined}
                         onAttendance={(id) => {
                             setCourse("");
                             setPage("Attendance");
@@ -399,6 +449,7 @@ export default function Dashboard() {
                         }}
                     />
                 )}
+                {teacher && page === "Class Requests" && <ClassChangeRequests sessions={data.sessions} />}
                 {page === "Attendance" && (
                     <AttendancePage
                         courses={courses} course={course} sessions={sessions} chosen={chosen}
