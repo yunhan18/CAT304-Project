@@ -61,7 +61,7 @@ export default function AccountSettings({ currentUser, onUpdateProfile, onChange
                 <div className="ua-identity-avatar">{initials}</div>
                 <div className="ua-identity-main">
                     <h2>{currentUser.name}</h2>
-                    <p>{student ? "Student" : "Lecturer"}{currentUser.department ? ` · ${currentUser.department}` : ""}</p>
+                    <p>{currentUser.role === "admin" ? "Administrator" : student ? "Student" : "Lecturer"}{currentUser.department ? ` · ${currentUser.department}` : ""}</p>
                     <span className="ua-university-name">Universiti Sains Malaysia</span>
                 </div>
             </section>

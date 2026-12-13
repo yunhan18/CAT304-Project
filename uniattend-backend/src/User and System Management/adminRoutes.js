@@ -11,23 +11,73 @@ import {
 
 export const adminRoutes = Router();
 
+async function resolveAdminProfile(req) {
+    const snap = await col("users").doc(req.uid).get();
+    let profile = snap.exists ? snap.data() : null;
+
+    if (!profile && req.identity.email) {
+        const normalizedEmail = req.identity.email.trim().toLowerCase();
+        const adminDocs = await col("users").where("role", "==", "admin").get();
+        const matched = adminDocs.docs.find((doc) => {
+            const data = doc.data();
+            return (
+                data.uid === req.uid ||
+                (typeof data.email === "string" &&
+                    data.email.trim().toLowerCase() === normalizedEmail)
+            );
+        });
+        if (matched) {
+            profile = matched.data();
+        }
+    }
+
+    if (profile && !isActive(profile)) {
+        return { allowed: false, inactive: true, profile };
+    }
+
+    const allowed =
+        req.identity.admin === true ||
+        (typeof profile?.role === "string" &&
+            profile.role.trim().toLowerCase() === "admin");
+
+    return { allowed, inactive: false, profile };
+}
+
 // The shared API middleware verifies Firebase ID tokens before these routes run.
 adminRoutes.get("/api/state", async (req, res, next) => {
-    if (req.identity.admin !== true) return next();
+    try {
+        const { allowed, inactive, profile } = await resolveAdminProfile(req);
+        requireValue(!inactive, "Account is inactive", 403);
+        if (!allowed) return next();
 
-    const { uid, name, email } = req.identity;
-    const profile = (await col("users").doc(uid).get()).data();
-    res.json({
-        user: { id: uid, name: profile?.name || name || email || "Administrator", email: email || profile?.email, role: "admin" },
-        courses: [],
-        sessions: [],
-        announcements: [],
-    });
+        const { uid, name, email } = req.identity;
+        res.json({
+            user: {
+                id: uid,
+                name: profile?.name || name || email || "Administrator",
+                email: email || profile?.email,
+                idNumber: profile?.idNumber || "",
+                department: profile?.department || "",
+                role: "admin",
+            },
+            courses: [],
+            sessions: [],
+            announcements: [],
+        });
+    } catch (e) {
+        next(e);
+    }
 });
 
-adminRoutes.use("/api/admin", (req, res, next) => {
-    requireValue(req.identity.admin === true, "Administrator access is required.", 403);
-    next();
+adminRoutes.use("/api/admin", async (req, res, next) => {
+    try {
+        const { allowed, inactive } = await resolveAdminProfile(req);
+        requireValue(!inactive, "Account is inactive", 403);
+        requireValue(allowed, "Administrator access is required.", 403);
+        next();
+    } catch (e) {
+        next(e);
+    }
 });
 
 adminRoutes.get("/api/admin/overview", async (req, res) => {
