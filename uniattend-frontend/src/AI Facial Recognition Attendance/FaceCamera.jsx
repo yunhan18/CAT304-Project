@@ -7,6 +7,8 @@ import { createLivenessDetector } from "./LivenessDetection.js";
 
 import { detectHeadMovement } from "./HeadMovementDetection.js";
 
+import { testFaceExtraction } from "../User and System Management/api.js";
+
 import "./FaceRecognition.css";
 
 
@@ -23,6 +25,8 @@ export default function FaceCamera({ onClose }) {
     const [livenessStatus, setLivenessStatus] = useState(null);
     const [headStatus, setHeadStatus] = useState(null);
     const [capturedImage, setCapturedImage] = useState(null);
+    const [submitting, setSubmitting] = useState(false);
+    const [extractionResult, setExtractionResult] = useState(null);
 
     const latestFrameRef = useRef(null);
 
@@ -265,6 +269,7 @@ export default function FaceCamera({ onClose }) {
 
     function restartLiveness() {
 
+        setExtractionResult(null);
         setCapturedImage(null);
 
         latestFrameRef.current = null;
@@ -331,7 +336,51 @@ export default function FaceCamera({ onClose }) {
 
 
         // Store temporarily for local preview
+        setExtractionResult(null);
         setCapturedImage(image);
+    }
+
+    // Test facial embedding extraction
+    async function submitFaceExtraction() {
+
+        if (
+            !import.meta.env.DEV ||
+            !capturedImage ||
+            submitting
+        ) {
+            return;
+        }
+
+        setSubmitting(true);
+        setExtractionResult(null);
+
+        try {
+
+            // Convert captured JPEG data URL into a Blob
+            const imageResponse = await fetch(capturedImage);
+
+            const imageBlob = await imageResponse.blob();
+
+            // Submit image to facial extraction API
+            const result = await testFaceExtraction(imageBlob);
+
+            setExtractionResult({
+                success: true,
+                message: result.message ||
+                    "Facial embedding extracted successfully."
+            });
+
+        } catch (error) {
+
+            setExtractionResult({
+                success: false,
+                message: error.message
+            });
+
+        } finally {
+
+            setSubmitting(false);
+        }
     }
 
 
@@ -588,6 +637,7 @@ export default function FaceCamera({ onClose }) {
                                 type="button"
                                 className="ua-btn ua-btn-primary"
                                 disabled={
+                                    submitting ||
                                     headStatus?.direction !== "center"
                                 }
                                 onClick={captureFace}
@@ -604,14 +654,48 @@ export default function FaceCamera({ onClose }) {
                             </p>
 
                             <p className="ua-muted">
-                                Preview only. Your image has not
-                                been uploaded or registered.
+                                {import.meta.env.DEV
+                                    ? "You may submit this image for facial extraction testing. No facial profile will be stored."
+                                    : "Preview only. Your image has not been uploaded or registered."
+                                }
                             </p>
+
+                            {import.meta.env.DEV && (
+
+                                <button
+                                    type="button"
+                                    className="ua-btn ua-btn-primary"
+                                    disabled={submitting}
+                                    onClick={submitFaceExtraction}
+                                >
+                                    {submitting
+                                        ? "Processing Facial Image..."
+                                        : "Test Facial Extraction"
+                                    }
+                                </button>
+
+                            )}
+
+                            {extractionResult && (
+
+                                <p className={
+                                    extractionResult.success
+                                        ? "face-detection-success"
+                                        : "face-detection-warning"
+                                }>
+                                    {extractionResult.message}
+                                </p>
+
+                            )}
 
                             <button
                                 type="button"
                                 className="ua-btn"
-                                onClick={() => setCapturedImage(null)}
+                                disabled={submitting}
+                                onClick={() => {
+                                    setCapturedImage(null);
+                                    setExtractionResult(null);
+                                }}
                             >
                                 Retake Photo
                             </button>
@@ -622,6 +706,7 @@ export default function FaceCamera({ onClose }) {
                     <button
                         type="button"
                         className="ua-btn"
+                        disabled={submitting}
                         onClick={restartLiveness}
                     >
                         Restart Challenge

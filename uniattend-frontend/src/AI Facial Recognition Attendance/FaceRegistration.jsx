@@ -122,10 +122,10 @@ export default function FaceRegistration() {
                             </p>
 
                             <p>
-                                During this development stage, your
-                                captured image remains in your browser
-                                and is not uploaded or stored in the
-                                database.
+                                {import.meta.env.DEV
+                                    ? "During development testing, your captured facial image will be sent to the backend and AI service when you select Test Facial Extraction. The generated facial embedding will not be stored in Firebase during this test."
+                                    : "Your captured image remains in your browser during the preview stage."
+                                }
                             </p>
 
                             <label className="face-consent-checkbox">

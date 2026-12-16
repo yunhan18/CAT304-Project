@@ -69,3 +69,83 @@ export async function api(path, data) {
   }
   return result;
 }
+
+// Submit a facial image for development-stage extraction testing
+export async function testFaceExtraction(imageBlob) {
+
+    // Restrict this helper to development builds
+    if (!import.meta.env.DEV) {
+        throw new Error(
+            "Facial extraction testing is disabled."
+        );
+    }
+
+    // Validate JPEG image
+    if (
+        !(imageBlob instanceof Blob) ||
+        imageBlob.type !== "image/jpeg" ||
+        imageBlob.size === 0
+    ) {
+        throw new Error("A valid JPEG image is required.");
+    }
+
+    // Validate image size
+    if (imageBlob.size > 5 * 1024 * 1024) {
+        throw new Error("Image exceeds the 5 MB limit.");
+    }
+
+    // Send image to facial registration test endpoint
+    const response = await apiFetch(
+        "face/register?consentVersion=test-v1",
+        {
+            method: "POST",
+
+            headers: {
+                "Content-Type": "image/jpeg",
+                "X-UniAttend": "1"
+            },
+
+            body: imageBlob
+        }
+    );
+
+    let result;
+
+    try {
+
+        result = await response.json();
+
+    } catch {
+
+        throw new Error(
+            `Invalid response from facial recognition API (HTTP ${response.status}).`
+        );
+    }
+
+    // Handle unsuccessful API response
+    if (!response.ok) {
+
+        const error = new Error(
+            result.error || "Facial extraction failed."
+        );
+
+        error.status = response.status;
+
+        throw error;
+    }
+
+    // Confirm expected test response
+    if (
+        result.ok !== true ||
+        result.testMode !== true ||
+        result.embeddingExtracted !== true ||
+        result.embeddingSize !== 512 ||
+        result.registered !== false
+    ) {
+        throw new Error(
+            "Unexpected facial extraction response."
+        );
+    }
+
+    return result;
+}
