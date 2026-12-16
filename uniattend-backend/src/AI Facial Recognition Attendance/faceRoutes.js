@@ -1,5 +1,5 @@
 
-import { Router } from "express";
+import express, { Router } from "express";
 
 import {
     db
@@ -13,11 +13,22 @@ import {
     createFaceRepository
 } from "./faceRepository.js";
 
+import { extractEmbedding } from "./faceService.js";
+
 
 // Initialize router and repository
 export const faceRoutes = Router();
 
 const repository = createFaceRepository(db);
+
+const TEST_CONSENT_VERSION = "test-v1";
+
+const STORAGE_TEST_CONSENT_VERSION = "test-storage-v1";
+
+const imageParser = express.raw({
+    type: "image/jpeg",
+    limit: "5mb"
+});
 
 
 // Ensure only active students can access facial functions
@@ -52,5 +63,224 @@ faceRoutes.get(
             ok: true,
             registered: registered
         });
+    }
+);
+
+
+faceRoutes.post(
+    "/api/face/register",
+
+    requireStudent,
+
+    (req, res, next) => {
+
+        // Allow registration testing only when enabled
+        requireValue(
+            process.env.FACE_REGISTRATION_TEST_MODE
+                === "true",
+            "Facial registration is not enabled.",
+            403
+        );
+
+
+        const writeTest = req.query.mode === "write-test";
+
+
+        // Restrict database write testing
+        if (writeTest) {
+
+            requireValue(
+                process.env.FACE_REGISTRATION_WRITE_TEST_MODE
+                    === "true",
+                "Facial profile storage testing is disabled.",
+                403
+            );
+
+            const allowedUid =
+                process.env.FACE_REGISTRATION_TEST_UID;
+
+            requireValue(
+                allowedUid &&
+                    req.uid === allowedUid,
+                "This account is not authorized for storage testing.",
+                403
+            );
+        }
+
+
+        // Validate the appropriate consent version
+        const expectedConsentVersion = writeTest
+            ? STORAGE_TEST_CONSENT_VERSION
+            : TEST_CONSENT_VERSION;
+
+
+        requireValue(
+            req.query.consentVersion === expectedConsentVersion,
+            "Facial data consent is required.",
+            400
+        );
+
+
+        // Only accept JPEG images
+        requireValue(
+            req.is("image/jpeg"),
+            "Only JPEG images are supported.",
+            415
+        );
+
+        next();
+    },
+
+    imageParser,
+
+    async (req, res) => {
+
+        // Validate authenticated student ID
+        const studentId = req.uid;
+
+        requireValue(
+            typeof studentId === "string" &&
+                studentId.length > 0,
+            "Invalid student identity.",
+            401
+        );
+
+
+        // Validate image content
+        const imageBuffer = req.body;
+
+        requireValue(
+            Buffer.isBuffer(imageBuffer) &&
+                imageBuffer.length >= 3,
+            "Facial image is required.",
+            400
+        );
+
+
+        // Preliminary JPEG signature check
+        requireValue(
+            imageBuffer[0] === 0xFF &&
+            imageBuffer[1] === 0xD8 &&
+            imageBuffer[2] === 0xFF,
+            "Invalid JPEG image.",
+            400
+        );
+
+
+        // Prevent duplicate registration
+        const registered =
+            await repository.hasFaceProfile(studentId);
+
+        requireValue(
+            !registered,
+            "Face is already registered.",
+            409
+        );
+
+
+        
+        // Extract facial embedding using the AI service
+        let aiResult;
+
+        try {
+
+            aiResult = await extractEmbedding(imageBuffer);
+
+        } catch (error) {
+
+            // Handle rejected images from the AI service
+            if (
+                error.message ===
+                "AI service request failed (400)."
+            ) {
+
+                return res.status(400).json({
+                    error:
+                        "Unable to extract facial embedding. " +
+                        "Please provide a valid image " +
+                        "containing exactly one face."
+                });
+            }
+
+            // Handle other AI service errors
+            return res.status(503).json({
+                error: "Facial recognition service is unavailable."
+            });
+        }
+
+
+        // Validate the generated embedding
+        requireValue(
+            aiResult.success === true &&
+                Array.isArray(aiResult.embedding) &&
+                aiResult.embedding.length === 512 &&
+                aiResult.embedding.every(Number.isFinite),
+            "Invalid facial embedding generated.",
+            502
+        );
+
+
+        // Controlled facial profile storage test
+        if (req.query.mode === "write-test") {
+
+            try {
+
+                await repository.saveFaceProfile(
+                    studentId,
+                    aiResult.embedding,
+                    STORAGE_TEST_CONSENT_VERSION
+                );
+
+            } catch (error) {
+
+                // Handle concurrent duplicate registration
+                if (
+                    error.code === 6 ||
+                    error.code === "already-exists"
+                ) {
+
+                    return res.status(409).json({
+                        error: "Face is already registered."
+                    });
+                }
+
+                throw error;
+            }
+
+
+            return res.status(201).json({
+
+                ok: true,
+
+                testMode: true,
+
+                registered: true,
+
+                embeddingSize: aiResult.embedding.length,
+
+                model: aiResult.model,
+
+                message:
+                    "Facial profile registered successfully."
+
+            });
+        }
+
+
+
+        // Temporary test response
+        // Do not store or expose the facial embedding
+        res.json({
+            ok: true,
+            testMode: true,
+            imageReceived: true,
+            embeddingExtracted: true,
+            embeddingSize: aiResult.embedding.length,
+            model: aiResult.model,
+            registered: false,
+            message:
+                "Facial embedding extracted successfully."
+        });
+
     }
 );

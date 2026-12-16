@@ -115,8 +115,6 @@ export default function FaceCamera({ onClose }) {
 
                     setFaceCount(faces.length);
 
-                    drawLandmarks(faces);
-
                     const headResult = detectHeadMovement(result,video.videoWidth,video.videoHeight);
                     setHeadStatus(headResult);
                     
