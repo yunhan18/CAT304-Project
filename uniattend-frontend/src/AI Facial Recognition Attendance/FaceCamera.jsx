@@ -7,12 +7,15 @@ import { createLivenessDetector } from "./LivenessDetection.js";
 
 import { detectHeadMovement } from "./HeadMovementDetection.js";
 
-import { testFaceExtraction } from "../User and System Management/api.js";
+import {
+    testFaceExtraction,
+    testFaceStorage
+} from "../User and System Management/api.js";
 
 import "./FaceRecognition.css";
 
 
-export default function FaceCamera({ onClose }) {
+export default function FaceCamera({ onClose, onRegistered }) {
 
     const videoRef = useRef(null);
     const canvasRef = useRef(null);
@@ -27,6 +30,10 @@ export default function FaceCamera({ onClose }) {
     const [capturedImage, setCapturedImage] = useState(null);
     const [submitting, setSubmitting] = useState(false);
     const [extractionResult, setExtractionResult] = useState(null);
+    const [storageConsentGiven, setStorageConsentGiven] = useState(false);
+    const storageTestEnabled =
+        import.meta.env.DEV &&
+        import.meta.env.VITE_FACE_STORAGE_TEST_MODE === "true";
 
     const latestFrameRef = useRef(null);
 
@@ -269,8 +276,9 @@ export default function FaceCamera({ onClose }) {
 
     function restartLiveness() {
 
-        setExtractionResult(null);
         setCapturedImage(null);
+        setExtractionResult(null);
+        setStorageConsentGiven(false);
 
         latestFrameRef.current = null;
 
@@ -338,6 +346,55 @@ export default function FaceCamera({ onClose }) {
         // Store temporarily for local preview
         setExtractionResult(null);
         setCapturedImage(image);
+        setStorageConsentGiven(false);
+    }
+
+    // Register facial profile during controlled storage testing
+    async function submitFaceStorage() {
+
+        if (
+            !storageTestEnabled ||
+            !storageConsentGiven ||
+            !capturedImage ||
+            submitting
+        ) {
+            return;
+        }
+
+        setSubmitting(true);
+        setExtractionResult(null);
+
+        try {
+
+            // Convert captured JPEG into binary image
+            const imageResponse = await fetch(capturedImage);
+
+            const imageBlob = await imageResponse.blob();
+
+            // Register facial profile
+            const result = await testFaceStorage(imageBlob);
+
+            setExtractionResult({
+                success: true,
+                message: result.message
+            });
+
+            // Notify parent component
+            if (onRegistered) {
+                onRegistered();
+            }
+
+        } catch (error) {
+
+            setExtractionResult({
+                success: false,
+                message: error.message
+            });
+
+        } finally {
+
+            setSubmitting(false);
+        }
     }
 
     // Test facial embedding extraction
@@ -676,6 +733,47 @@ export default function FaceCamera({ onClose }) {
 
                             )}
 
+                            {storageTestEnabled && (
+
+                                <div className="face-consent">
+
+                                    <label className="face-consent-checkbox">
+
+                                        <input
+                                            type="checkbox"
+                                            checked={storageConsentGiven}
+                                            disabled={submitting}
+                                            onChange={(event) =>
+                                                setStorageConsentGiven(event.target.checked)
+                                            }
+                                        />
+
+                                        <span>
+                                            I agree to store my facial embedding
+                                            in Firebase for development testing.
+                                        </span>
+
+                                    </label>
+
+                                    <button
+                                        type="button"
+                                        className="ua-btn ua-btn-primary"
+                                        disabled={
+                                            submitting ||
+                                            !storageConsentGiven
+                                        }
+                                        onClick={submitFaceStorage}
+                                    >
+                                        {submitting
+                                            ? "Processing Facial Image..."
+                                            : "Test Face Registration"
+                                        }
+                                    </button>
+
+                                </div>
+
+                            )}
+
                             {extractionResult && (
 
                                 <p className={
@@ -695,6 +793,7 @@ export default function FaceCamera({ onClose }) {
                                 onClick={() => {
                                     setCapturedImage(null);
                                     setExtractionResult(null);
+                                    setStorageConsentGiven(false);
                                 }}
                             >
                                 Retake Photo

@@ -123,7 +123,7 @@ export default function FaceRegistration() {
 
                             <p>
                                 {import.meta.env.DEV
-                                    ? "During development testing, your captured facial image will be sent to the backend and AI service when you select Test Facial Extraction. The generated facial embedding will not be stored in Firebase during this test."
+                                    ? "During development testing, captured facial images may be sent to the backend and AI service. Facial extraction testing does not store an embedding. Controlled registration testing stores your facial embedding in Firebase after additional consent."
                                     : "Your captured image remains in your browser during the preview stage."
                                 }
                             </p>
@@ -174,6 +174,15 @@ export default function FaceRegistration() {
 
                         <FaceCamera
                             onClose={() => setCameraOpen(false)}
+
+                            onRegistered={() => {
+
+                                setRegistered(true);
+
+                                setCameraOpen(false);
+
+                                setConsentGiven(false);
+                            }}
                         />
 
                     )}
