@@ -69,11 +69,21 @@ export function authorize(u, c) {
   requireValue(c, "Course not found", 404);
   requireValue(
     u.role === "lecturer"
-      ? c.lecturer_id === u.id
+      ? [c.lecturer_id, c.lecturer_second_half_id].filter(Boolean).includes(u.id)
       : u.role === "student" && (c.students ?? []).some((r) => r.student === u.id),
     "Access denied",
     403,
   );
+}
+export function lecturerForDate(course, date, semester) {
+  const firstHalfLecturer = course.lecturer_id || "";
+  const secondHalfLecturer = course.lecturer_second_half_id || firstHalfLecturer;
+  if (firstHalfLecturer === secondHalfLecturer) return firstHalfLecturer;
+  requireValue(semester?.startDate && semester?.endDate,
+    "Assign a semester before assigning a separate Second Half lecturer.");
+  const midpoint = new Date((Date.parse(`${semester.startDate}T00:00:00Z`) +
+    Date.parse(`${semester.endDate}T00:00:00Z`)) / 2).toISOString().slice(0, 10);
+  return date <= midpoint ? firstHalfLecturer : secondHalfLecturer;
 }
 export function role(u, expected) {
   requireValue(u.role === expected, `${expected} access required`, 403);

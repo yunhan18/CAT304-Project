@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { col, db } from "../User and System Management/firebase.js";
 import {
-    authorize, id, requireValue, role, seconds, stamp, text, validId, validateSession, weeklyDates,
+    authorize, id, lecturerForDate, requireValue, role, seconds, stamp, text, validId, validateSession, weeklyDates,
 } from "./attendanceRules.js";
 
 export const scheduleRequestRoutes = Router();
@@ -69,13 +69,15 @@ export async function moveClass(tx, session, proposal, course, now) {
         course.semesterId ? tx.get(col("semesters").doc(course.semesterId)) : null,
     ]);
     checkSemester(semester?.data(), [proposal.date]);
+    requireValue(lecturerForDate(course, proposal.date, semester?.data()) === session.lecturer_id,
+        "The proposed date belongs to the other lecturer's half of the semester.", 409);
     const opens = shiftedTime(session.opens, session.start, proposal.start);
     const closes = shiftedTime(session.closes, session.end, proposal.end);
     requireValue(now < Math.min(stamp(proposal.date, proposal.start), stamp(proposal.date, opens)),
         "Choose a new class and attendance start time in the future.");
     const updated = validateSession({
         ...session, ...proposal, opens, closes,
-    }, session, { ...course, code: session.course }, scheduled.docs.map((doc) => ({
+    }, session, { ...course, lecturer_id: session.lecturer_id, code: session.course }, scheduled.docs.map((doc) => ({
         ...doc.data(), id: doc.id,
     })), now);
     const fields = Object.fromEntries([...scheduleFields, "attendance_due"].map((key) => [key, updated[key]]));
@@ -150,7 +152,9 @@ export async function reviewScheduleRequest(req, res) {
             requireValue(session && scheduleFields.every((key) => session[key] === request.original[key]),
                 "The class changed after the request was submitted.", 409);
             const course = (await tx.get(col("courses").doc(request.course))).data();
-            requireValue(course?.lecturer_id === request.lecturerId && session.lecturer_id === request.lecturerId,
+            const semester = course?.semesterId ? await tx.get(col("semesters").doc(course.semesterId)) : null;
+            requireValue(course && lecturerForDate(course, session.date, semester?.data()) === request.lecturerId &&
+                session.lecturer_id === request.lecturerId,
                 "The lecturer assignment changed after the request was submitted.", 409);
             await moveClass(tx, { ...session, id: sessionDoc.id }, request.proposal, course, now);
         }

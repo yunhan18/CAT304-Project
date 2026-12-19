@@ -8,15 +8,20 @@ export const dashboardRoutes = Router();
 dashboardRoutes.post("/api/notification-device", registerNotifications);
 
 export async function loadDashboardState(u) {
-  const courseQuery = u.role === "lecturer"
-    ? col("courses").where("lecturer_id", "==", u.id)
-    : col("courses");
-  const [courseDocs, reads] = await Promise.all([
-    courseQuery.get(),
+  const [courseRows, reads] = await Promise.all([
+    u.role === "lecturer"
+      ? Promise.all([
+        col("courses").where("lecturer_id", "==", u.id).get(),
+        col("courses").where("lecturer_second_half_id", "==", u.id).get(),
+      ])
+      : col("courses").get(),
     col("reads").where("student", "==", u.id).get(),
   ]);
+  const courseDocs = u.role === "lecturer"
+    ? [...new Map(courseRows.flatMap((rows) => rows.docs).map((doc) => [doc.id, doc])).values()]
+    : courseRows.docs;
   const courses = [];
-  for (const doc of courseDocs.docs) {
+  for (const doc of courseDocs) {
     const c = { ...doc.data(), code: doc.id };
     try {
       authorize(u, c);

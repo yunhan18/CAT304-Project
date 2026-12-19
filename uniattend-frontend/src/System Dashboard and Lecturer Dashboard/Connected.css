@@ -736,36 +736,48 @@ footer {
 
 /* Compact account actions, accessible on every portal page. */
 .app-shell .header-actions {
-    align-items: center;
+    align-self: center;
+    align-items: stretch;
     gap: 10px;
+}
+
+.app-shell .header-actions > :is(.campus-clock, .portal-theme-control, button) {
+    min-height: 46px;
+    border-radius: 10px;
 }
 
 .portal-theme-control {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 0 8px;
-    height: 38px;
+    gap: 6px;
+    padding: 0 12px;
     background: #fff;
     border: 1px solid #dedfeb;
-    border-radius: 9px;
+    border-radius: 10px;
     color: #6b58d5;
+    cursor: pointer;
 }
 
 .portal-theme-control select {
     width: auto;
-    padding: 7px 2px;
+    height: 100%;
+    padding: 0 4px 0 2px;
     border: 0;
     background: transparent;
     color: inherit;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
+    cursor: pointer;
+}
+
+.app-shell .header-actions > button {
+    padding: 0 15px;
+    font-size: 13px;
 }
 
 .app-shell .logout-button {
-    min-height: 38px;
-    padding: 8px 11px;
-    font-size: 12px;
+    padding: 0 15px;
+    font-size: 13px;
 }
 
 .app-shell .sidebar-bottom small {

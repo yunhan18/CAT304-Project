@@ -5,7 +5,8 @@ import { db, col } from "../User and System Management/firebase.js";
 import { notifyStudents } from "../System Dashboard and Lecturer Dashboard/notifications.js";
 import {
     requireValue, seconds, id, validId, text, stamp, authorize, role,
-    active, hashPassword, rotateSecret, makeQr, validateSession, weeklyDates, applyAttendance, setAttendanceEnabled,
+    active, hashPassword, rotateSecret, makeQr, validateSession, weeklyDates, lecturerForDate,
+    applyAttendance, setAttendanceEnabled,
 } from "./attendanceRules.js";
 
 import { checkSemester } from "./scheduleRequests.js";
@@ -111,6 +112,11 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
             const cd = await tx.get(col("courses").doc(courseCode));
             course = cd.exists ? { ...cd.data(), code: cd.id } : null;
             authorize(u, course);
+            const existingSession = s || old;
+            if (u.role === "lecturer" && existingSession?.lecturer_id) {
+                requireValue(existingSession.lecturer_id === u.id,
+                    "This classroom session is assigned to another lecturer.", 403);
+            }
             if (action === "session") {
                 requireValue(!old || data.repeat === undefined, "Only new classes can repeat weekly");
                 const dates = weeklyDates(data.date, data.repeat);
@@ -119,6 +125,9 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
                 await tx.get(lock);
                 const semester = course.semesterId ? await tx.get(col("semesters").doc(course.semesterId)) : null;
                 checkSemester(semester?.data(), dates);
+                requireValue(dates.every((date) =>
+                    lecturerForDate(course, date, semester?.data()) === u.id),
+                "You are not assigned to teach every selected class date.", 403);
                 const daySessions = await tx.get(
                     col("sessions").where("date", ">=", String(dates[0]))
                         .where("date", "<=", String(dates.at(-1))),
@@ -132,7 +141,13 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
                         ? generatePassword()
                         : undefined;
                     if (seriesId) requireValue(stamp(date, data.start) > now, "Choose a weekly schedule that starts in the future");
-                    const session = validateSession({ ...data, date, ...(password ? { password } : {}) }, old, course, scheduled, now);
+                    const session = validateSession(
+                        { ...data, date, ...(password ? { password } : {}) },
+                        old,
+                        { ...course, lecturer_id: u.id },
+                        scheduled,
+                        now,
+                    );
                     if (seriesId) session.seriesId = seriesId;
                     if (password) session.display_password = password;
                     return session;

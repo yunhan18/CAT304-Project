@@ -21,11 +21,12 @@ export default function AdminPage({ user, theme, clock, appearance, busy, onLogo
     const [page, setPage] = useState("Overview");
     const [management, setManagement] = useState(null);
     const [saving, setSaving] = useState(false);
-    const [message, setMessage] = useState("");
     const [request, setRequest] = useState(0);
     const [summary, setSummary] = useState(null);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(true);
+    const [toast, setToast] = useState(null);
+    const [toastLeaving, setToastLeaving] = useState(false);
 
     useEffect(() => {
         let active = true;
@@ -44,6 +45,17 @@ export default function AdminPage({ user, theme, clock, appearance, busy, onLogo
         return () => { active = false; };
     }, [page, request]);
 
+    // Begin the wipe animation just before the five-second toast is removed.
+    useEffect(() => {
+        if (!toast) return undefined;
+        const leaveTimer = window.setTimeout(() => setToastLeaving(true), 4650);
+        const clearTimer = window.setTimeout(() => setToast(null), 5000);
+        return () => {
+            window.clearTimeout(leaveTimer);
+            window.clearTimeout(clearTimer);
+        };
+    }, [toast]);
+
     function refresh() {
         setLoading(true);
         setError("");
@@ -52,7 +64,6 @@ export default function AdminPage({ user, theme, clock, appearance, busy, onLogo
 
     async function save(action, data, success) {
         setSaving(true);
-        setMessage("");
         setError("");
         let changed = 0;
         try {
@@ -66,7 +77,11 @@ export default function AdminPage({ user, theme, clock, appearance, busy, onLogo
             } else {
                 result = await api("admin/" + action, data);
             }
-            setMessage(typeof success === "function" ? success(result) : success);
+            setToast({
+                id: `${Date.now()}-${Math.random()}`,
+                text: typeof success === "function" ? success(result) : success,
+            });
+            setToastLeaving(false);
             refresh();
             return true;
         } catch (failure) {
@@ -76,6 +91,7 @@ export default function AdminPage({ user, theme, clock, appearance, busy, onLogo
             } else {
                 setError(failure.message);
             }
+
             return false;
         } finally {
             setSaving(false);
@@ -109,13 +125,12 @@ export default function AdminPage({ user, theme, clock, appearance, busy, onLogo
                                     if (item === page) return;
                                     setPage(item);
                                     setError("");
-                                    setMessage("");
                                     setLoading(true);
                                 }}>{item}</button>
                     ))}
                 </nav>
                 {error && <p role="alert" className="notice">{error}</p>}
-                {message && <p role="status" className="admin-status">{message}</p>}
+                {toast && <div key={toast.id} role="status" className={`admin-toast${toastLeaving ? " is-leaving" : ""}`}>{toast.text}</div>}
                 {page !== "Overview" && loading && <p role="status">Loading…</p>}
                 {page !== "Overview" && !loading && management && (
                     <>

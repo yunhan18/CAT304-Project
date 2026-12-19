@@ -1,4 +1,5 @@
 import { useState } from "react";
+import AdminSelect from "./AdminSelect";
 import { Field } from "./FormElements";
 import { downloadCSV, parseEnrollmentCSV } from "./enrollmentCsv";
 
@@ -6,11 +7,17 @@ export default function AdminEnrollment({ accounts, courses, busy, save, showErr
     const [code, setCode] = useState("");
     const [student, setStudent] = useState("");
     const [file, setFile] = useState(null);
+    const [errors, setErrors] = useState({});
     const course = courses.find((item) => item.code === code);
     const available = accounts.filter((account) =>
         account.role === "student" && account.status === "Active" &&
         !course?.students.some((member) => member.student === account.id)
     );
+    const courseOptions = courses.map((item) => ({ value: item.code, label: `${item.code} · ${item.name}` }));
+    const studentOptions = available.map((account) => ({
+        value: account.id,
+        label: `${account.name} (${account.idNumber})`,
+    }));
 
     async function importCSV(event) {
         event.preventDefault();
@@ -46,23 +53,30 @@ export default function AdminEnrollment({ accounts, courses, busy, save, showErr
         <>
             <section className="panel">
                 <h2>Course enrollment</h2>
-                <form className="admin-fields" onSubmit={async (event) => {
+                <form className="admin-fields" noValidate onSubmit={async (event) => {
                     event.preventDefault();
+                    const nextErrors = {};
+                    if (!code) nextErrors.course = "Course not selected.";
+                    if (!student) nextErrors.student = "Student not selected.";
+                    setErrors(nextErrors);
+                    if (Object.keys(nextErrors).length) return;
                     if (await save("enrollment", { course: code, students: [student] }, "Student enrolled.")) setStudent("");
                 }}>
-                    <Field label="Course">
-                        <select required value={code} onChange={(event) => { setCode(event.target.value); setStudent(""); }}>
-                            <option value="">Select a course</option>
-                            {courses.map((item) => <option key={item.code} value={item.code}>{item.code} · {item.name}</option>)}
-                        </select>
-                    </Field>
-                    <Field label="Student">
-                        <select required value={student} disabled={!course} onChange={(event) => setStudent(event.target.value)}>
-                            <option value="">Select a student</option>
-                            {available.map((account) => <option key={account.id} value={account.id}>{account.name} ({account.idNumber})</option>)}
-                        </select>
-                    </Field>
-                    <button disabled={busy || !student || !course}>Enroll</button>
+                    <AdminSelect label="Course" options={courseOptions} value={code} error={errors.course}
+                                 placeholder="Type to find a course..."
+                                 onChange={(nextCode) => {
+                                     setCode(nextCode);
+                                     setStudent("");
+                                     setErrors({});
+                                 }} />
+                    <AdminSelect label="Student" options={studentOptions} value={student} error={errors.student}
+                                 placeholder={course ? "Type to find a student..." : "Select a course first"}
+                                 disabled={!course}
+                                 onChange={(nextStudent) => {
+                                     setStudent(nextStudent);
+                                     setErrors((current) => ({ ...current, student: "" }));
+                                 }} />
+                    <button disabled={busy}>Enroll</button>
                 </form>
                 {course && (
                     <>
@@ -88,11 +102,23 @@ export default function AdminEnrollment({ accounts, courses, busy, save, showErr
                     [["Matric", "Course 1", "Course 2"]],
                 )}>Download CSV template</button>
                 <p>Enter an existing matric number and at least one existing course code on each row.</p>
-                <form className="admin-fields" onSubmit={importCSV}>
-                    <Field label="CSV file">
-                        <input type="file" accept=".csv,text/csv" required onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+                <form className="admin-fields" noValidate onSubmit={(event) => {
+                    if (!file) {
+                        event.preventDefault();
+                        setErrors({ file: "CSV file not selected." });
+                        return;
+                    }
+                    setErrors({});
+                    importCSV(event);
+                }}>
+                    <Field label="CSV file" error={errors.file}>
+                        <input type="file" accept=".csv,text/csv" aria-invalid={Boolean(errors.file)}
+                               onChange={(event) => {
+                                   setFile(event.target.files?.[0] ?? null);
+                                   setErrors((current) => ({ ...current, file: "" }));
+                               }} />
                     </Field>
-                    <button disabled={busy || !file}>Import enrollments</button>
+                    <button disabled={busy}>Import enrollments</button>
                 </form>
             </section>
         </>

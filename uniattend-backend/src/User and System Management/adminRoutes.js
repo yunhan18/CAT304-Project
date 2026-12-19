@@ -2,7 +2,7 @@ import { Router } from "express";
 import { FieldValue } from "firebase-admin/firestore";
 import { auth, col, db } from "./firebase.js";
 import {
-    id, requireValue, seconds, stamp, text, validId, validateSession,
+    id, lecturerForDate, requireValue, seconds, stamp, text, validId, validateSession,
 } from "../Location Verification and Attendance Session Management/attendanceRules.js";
 
 import {
@@ -11,23 +11,73 @@ import {
 
 export const adminRoutes = Router();
 
+async function resolveAdminProfile(req) {
+    const snap = await col("users").doc(req.uid).get();
+    let profile = snap.exists ? snap.data() : null;
+
+    if (!profile && req.identity.email) {
+        const normalizedEmail = req.identity.email.trim().toLowerCase();
+        const adminDocs = await col("users").where("role", "==", "admin").get();
+        const matched = adminDocs.docs.find((doc) => {
+            const data = doc.data();
+            return (
+                data.uid === req.uid ||
+                (typeof data.email === "string" &&
+                    data.email.trim().toLowerCase() === normalizedEmail)
+            );
+        });
+        if (matched) {
+            profile = matched.data();
+        }
+    }
+
+    if (profile && !isActive(profile)) {
+        return { allowed: false, inactive: true, profile };
+    }
+
+    const allowed =
+        req.identity.admin === true ||
+        (typeof profile?.role === "string" &&
+            profile.role.trim().toLowerCase() === "admin");
+
+    return { allowed, inactive: false, profile };
+}
+
 // The shared API middleware verifies Firebase ID tokens before these routes run.
 adminRoutes.get("/api/state", async (req, res, next) => {
-    if (req.identity.admin !== true) return next();
+    try {
+        const { allowed, inactive, profile } = await resolveAdminProfile(req);
+        requireValue(!inactive, "Account is inactive", 403);
+        if (!allowed) return next();
 
-    const { uid, name, email } = req.identity;
-    const profile = (await col("users").doc(uid).get()).data();
-    res.json({
-        user: { id: uid, name: profile?.name || name || email || "Administrator", email: email || profile?.email, role: "admin" },
-        courses: [],
-        sessions: [],
-        announcements: [],
-    });
+        const { uid, name, email } = req.identity;
+        res.json({
+            user: {
+                id: uid,
+                name: profile?.name || name || email || "Administrator",
+                email: email || profile?.email,
+                idNumber: profile?.idNumber || "",
+                department: profile?.department || "",
+                role: "admin",
+            },
+            courses: [],
+            sessions: [],
+            announcements: [],
+        });
+    } catch (e) {
+        next(e);
+    }
 });
 
-adminRoutes.use("/api/admin", (req, res, next) => {
-    requireValue(req.identity.admin === true, "Administrator access is required.", 403);
-    next();
+adminRoutes.use("/api/admin", async (req, res, next) => {
+    try {
+        const { allowed, inactive } = await resolveAdminProfile(req);
+        requireValue(!inactive, "Account is inactive", 403);
+        requireValue(allowed, "Administrator access is required.", 403);
+        next();
+    } catch (e) {
+        next(e);
+    }
 });
 
 adminRoutes.get("/api/admin/overview", async (req, res) => {
@@ -77,12 +127,18 @@ adminRoutes.get("/api/admin/manage", async (req, res) => {
         requests: requests.docs.map((doc) => ({ ...doc.data(), id: doc.id }))
             .sort((a, b) => b.createdAt - a.createdAt),
         accounts: users.docs.map((doc) => {
-            const { name, email, role, idNumber, status = "Active" } = doc.data();
-            return { id: doc.id, name, email, role, idNumber, status };
+            const { name, email, role, idNumber, department, status = "Active" } = doc.data();
+            return { id: doc.id, name, email, role, idNumber, department, status };
         }),
         courses: courses.docs.map((doc) => {
-            const { name, lecturer, lecturer_id, semesterId, students } = doc.data();
-            return { code: doc.id, name, lecturer, lecturer_id, semesterId, students: students ?? [] };
+            const {
+                name, lecturer, lecturer_id, lecturer_second_half, lecturer_second_half_id,
+                school, semesterId, students,
+            } = doc.data();
+            return {
+                code: doc.id, name, lecturer, lecturer_id, lecturer_second_half,
+                lecturer_second_half_id, school, semesterId, students: students ?? [],
+            };
         }),
         sessions: sessions.docs.map((doc) => {
             const { course, date, start, end, room, cancelledAt } = doc.data();
@@ -107,13 +163,18 @@ adminRoutes.post("/api/admin/account-status", async (req, res) => {
     res.json({ ok: true });
 });
 
+// Store both half-semester lecturer assignments; a missing second lecturer reuses the first.
 adminRoutes.post("/api/admin/course", async (req, res) => {
     const code = courseCode(req.body.code);
     const name = text(req.body.name, 1, 150, "Course name");
+    const school = text(req.body.school, 1, 100, "School");
     const { editing } = req.body;
     const semesterId = req.body.semesterId ? validId(req.body.semesterId) : "";
     requireValue(typeof editing === "boolean", "Select whether to create or edit the course.");
-    const lecturerId = req.body.lecturerId ? validId(req.body.lecturerId) : "";
+    const lecturerId = req.body.firstLecturerId ? validId(req.body.firstLecturerId) : "";
+    const secondLecturerId = req.body.secondLecturerId
+        ? validId(req.body.secondLecturerId) : lecturerId;
+    requireValue(!secondLecturerId || lecturerId, "Assign a First Half lecturer before the Second Half lecturer.");
     const ref = col("courses").doc(code);
     await db.runTransaction(async (tx) => {
         const lock = scheduleLock();
@@ -121,15 +182,36 @@ adminRoutes.post("/api/admin/course", async (req, res) => {
         const course = (await tx.get(ref)).data();
         requireValue(editing ? course : !course,
             editing ? "Course not found." : "A course with this code already exists.", editing ? 404 : 409);
-        const lecturer = lecturerId ? (await tx.get(col("users").doc(lecturerId))).data() : null;
+        const ids = [...new Set([lecturerId, secondLecturerId].filter(Boolean))];
+        const lecturerDocs = ids.length ? await tx.getAll(...ids.map((uid) => col("users").doc(uid))) : [];
+        const lecturerProfiles = new Map(lecturerDocs.map((doc) => [doc.id, doc.data()]));
+        const lecturer = lecturerId ? lecturerProfiles.get(lecturerId) : null;
+        const secondLecturer = secondLecturerId ? lecturerProfiles.get(secondLecturerId) : null;
         requireValue(!lecturerId || (lecturer?.role === "lecturer" &&
-            (isActive(lecturer) || course?.lecturer_id === lecturerId)), "Select an active lecturer.");
+            (isActive(lecturer) || course?.lecturer_id === lecturerId)), "Select an active First Half lecturer.");
+        requireValue(!secondLecturerId || (secondLecturer?.role === "lecturer" &&
+            (isActive(secondLecturer) || course?.lecturer_second_half_id === secondLecturerId ||
+                (!course?.lecturer_second_half_id && course?.lecturer_id === secondLecturerId))),
+        "Select an active Second Half lecturer.");
+        requireValue(!lecturerId || lecturer.department === school ||
+            (course?.school === school && course?.lecturer_id === lecturerId),
+        "The First Half lecturer must belong to the selected school.");
+        requireValue(!secondLecturerId || secondLecturer.department === school ||
+            (course?.school === school &&
+                (course?.lecturer_second_half_id === secondLecturerId ||
+                    (!course?.lecturer_second_half_id && course?.lecturer_id === secondLecturerId))),
+        "The Second Half lecturer must belong to the selected school.");
         const semester = semesterId ? await tx.get(col("semesters").doc(semesterId)) : null;
         requireValue(!semesterId || semester.exists, "Semester not found.", 404);
-        if (course && ((course.lecturer_id || "") !== lecturerId || (course.semesterId || "") !== semesterId)) {
+        requireValue(secondLecturerId === lecturerId || semesterId,
+            "Assign a semester before assigning a separate Second Half lecturer.");
+        if (course && ((course.lecturer_id || "") !== lecturerId ||
+            (course.lecturer_second_half_id || course.lecturer_id || "") !== secondLecturerId ||
+            (course.semesterId || "") !== semesterId)) {
             const sessions = await tx.get(col("sessions").where("course", "==", code));
             const now = seconds();
-            if ((course.lecturer_id || "") !== lecturerId) {
+            if ((course.lecturer_id || "") !== lecturerId ||
+                (course.lecturer_second_half_id || course.lecturer_id || "") !== secondLecturerId) {
                 requireValue(!sessions.docs.some((doc) => upcoming(doc.data(), now)),
                     "Cancel or finish upcoming classes before changing the lecturer.", 409);
             }
@@ -138,8 +220,11 @@ adminRoutes.post("/api/admin/course", async (req, res) => {
         tx.set(ref, {
             name,
             lecturer_id: lecturerId,
+            lecturer_second_half_id: secondLecturerId,
             semesterId,
+            school,
             lecturer: lecturer?.name || "Unassigned",
+            lecturer_second_half: secondLecturer?.name || lecturer?.name || "Unassigned",
             students: course?.students ?? [],
         }, { merge: true });
         tx.set(lock, { nonce: id() });
@@ -159,20 +244,24 @@ adminRoutes.post("/api/admin/class", async (req, res) => {
         await tx.get(lock);
         const course = (await tx.get(col("courses").doc(code))).data();
         requireValue(course?.lecturer_id, "Assign a lecturer before scheduling this course.");
-        const lecturer = (await tx.get(col("users").doc(course.lecturer_id))).data();
-        requireValue(lecturer?.role === "lecturer" && isActive(lecturer), "The assigned lecturer is inactive.");
         const semester = course.semesterId ? await tx.get(col("semesters").doc(course.semesterId)) : null;
         checkSemester(semester?.data(), dates);
+        const assignedIds = [...new Set([course.lecturer_id, course.lecturer_second_half_id || course.lecturer_id])];
+        const assignedDocs = await tx.getAll(...assignedIds.map((uid) => col("users").doc(uid)));
+        const assignedProfiles = new Map(assignedDocs.map((doc) => [doc.id, doc.data()]));
         const scheduled = await tx.get(col("sessions").where("date", ">=", dates[0]).where("date", "<=", dates.at(-1)));
         const existing = scheduled.docs.map((doc) => ({ ...doc.data(), id: doc.id }));
         const now = seconds();
         const seriesId = dates.length > 1 ? id() : null;
         const classes = dates.map((day) => {
             requireValue(stamp(day, start) > now, "Choose a future class start time.");
+            const lecturerId = lecturerForDate(course, day, semester?.data());
+            const lecturer = assignedProfiles.get(lecturerId);
+            requireValue(lecturer?.role === "lecturer" && isActive(lecturer), "The assigned lecturer is inactive.");
             const session = validateSession({
                 course: code, date: day, start, end, room, opens: start, closes: end,
                 enabled: false, qr: false, gps: false, pw: false,
-            }, null, { ...course, code }, existing, now);
+            }, null, { ...course, lecturer_id: lecturerId, code }, existing, now);
             return seriesId ? { ...session, seriesId } : session;
         });
         for (const session of classes) tx.create(col("sessions").doc(session.id), session);
@@ -328,7 +417,8 @@ adminRoutes.post("/api/admin/edit-class", async (req, res) => {
         const session = (await tx.get(col("sessions").doc(key))).data();
         requireValue(session, "Class not found.", 404);
         const course = (await tx.get(col("courses").doc(session.course))).data();
-        requireValue(course?.lecturer_id && course.lecturer_id === session.lecturer_id,
+        const semester = course?.semesterId ? await tx.get(col("semesters").doc(course.semesterId)) : null;
+        requireValue(course && lecturerForDate(course, session.date, semester?.data()) === session.lecturer_id,
             "The course lecturer assignment changed.", 409);
         await moveClass(tx, { ...session, id: key }, proposal, course, seconds());
     });
@@ -360,8 +450,28 @@ adminRoutes.post("/api/admin/lecturer-courses", async (req, res) => {
         const now = seconds();
         requireValue(!sessions.some((rows) => rows.docs.some((doc) => upcoming(doc.data(), now))),
             "Cancel or finish upcoming classes before changing their lecturer.", 409);
-        for (const course of additions) tx.update(course.ref, { lecturer_id: lecturerId, lecturer: lecturer.name || lecturerId });
-        for (const course of removals) tx.update(course.ref, { lecturer_id: "", lecturer: "Unassigned" });
+        for (const course of additions) {
+            const previousFirst = course.get("lecturer_id") || "";
+            const previousSecond = course.get("lecturer_second_half_id") || previousFirst;
+            const secondId = previousSecond === previousFirst ? lecturerId : previousSecond;
+            tx.update(course.ref, {
+                lecturer_id: lecturerId,
+                lecturer_second_half_id: secondId,
+                lecturer: lecturer.name || lecturerId,
+                lecturer_second_half: secondId === lecturerId
+                    ? lecturer.name || lecturerId : course.get("lecturer_second_half") || "Unassigned",
+            });
+        }
+        for (const course of removals) {
+            const secondId = course.get("lecturer_second_half_id") || "";
+            const promoteSecond = secondId && secondId !== lecturerId;
+            tx.update(course.ref, {
+                lecturer_id: promoteSecond ? secondId : "",
+                lecturer_second_half_id: promoteSecond ? secondId : "",
+                lecturer: promoteSecond ? course.get("lecturer_second_half") || secondId : "Unassigned",
+                lecturer_second_half: promoteSecond ? course.get("lecturer_second_half") || secondId : "Unassigned",
+            });
+        }
         if (changes.length) tx.set(lock, { nonce: id() });
     });
     res.json({ ok: true });

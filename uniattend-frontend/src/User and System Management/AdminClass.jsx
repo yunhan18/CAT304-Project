@@ -1,4 +1,5 @@
 import { useState } from "react";
+import AdminSelect from "./AdminSelect";
 import { Field } from "./FormElements";
 
 const empty = { course: "", date: "", start: "", end: "", room: "", until: "", frequency: "once" };
@@ -7,13 +8,29 @@ export default function AdminClass({ courses, sessions, requests, busy, save }) 
     const [form, setForm] = useState(empty);
     const [editing, setEditing] = useState(null);
     const [notes, setNotes] = useState({});
+    const [errors, setErrors] = useState({});
+    const courseOptions = courses.filter((course) => course.lecturer_id || course.lecturer_second_half_id).map((course) => ({
+        value: course.code,
+        label: `${course.code} · ${course.name}`,
+    }));
 
     function change(event) {
         setForm({ ...form, [event.target.name]: event.target.value });
+        setErrors((current) => ({ ...current, [event.target.name]: "" }));
     }
 
     async function submit(event) {
         event.preventDefault();
+        const nextErrors = {};
+        if (!form.course) nextErrors.course = "Course not selected.";
+        if (!form.date) nextErrors.date = "Date not entered.";
+        if (!form.start) nextErrors.start = "Start time not entered.";
+        if (!form.end) nextErrors.end = "End time not entered.";
+        else if (form.start && form.end <= form.start) nextErrors.end = "End time must be after the start time.";
+        if (!form.room.trim()) nextErrors.room = "Venue not entered.";
+        if (!editing && form.frequency !== "once" && !form.until) nextErrors.until = "Repeat end date not entered.";
+        setErrors(nextErrors);
+        if (Object.keys(nextErrors).length) return;
         const success = editing ? "Class updated." : ({ count }) => `Scheduled ${count} class(es).`;
         if (await save(editing ? "edit-class" : "class", { ...form, id: editing }, success)) {
             setForm(empty);
@@ -54,32 +71,37 @@ export default function AdminClass({ courses, sessions, requests, busy, save }) 
             <section className="panel">
                 <h2>{editing ? "Edit class" : "Schedule a class"}</h2>
                 <p>The assigned lecturer can set up attendance verification and open check-in.</p>
-                <form className="admin-fields" onSubmit={submit}>
-                    <Field label="Course">
-                        <select name="course" value={form.course} onChange={change} required disabled={Boolean(editing)}>
-                            <option value="">Select a course</option>
-                            {courses.filter((course) => course.lecturer_id).map((course) => (
-                                <option key={course.code} value={course.code}>{course.code} · {course.name}</option>
-                            ))}
-                        </select>
+                <form className="admin-fields" noValidate onSubmit={submit}>
+                    <AdminSelect label="Course" options={courseOptions} value={form.course}
+                                 error={errors.course} placeholder="Type to find a course..."
+                                 disabled={Boolean(editing)}
+                                 onChange={(course) => {
+                                     setForm((current) => ({ ...current, course }));
+                                     setErrors((current) => ({ ...current, course: "" }));
+                                 }} />
+                    <Field label="Date" error={errors.date}>
+                        <input type="date" name="date" aria-invalid={Boolean(errors.date)} value={form.date} onChange={change} />
                     </Field>
-                    <Field label="Date"><input type="date" name="date" value={form.date} onChange={change} required /></Field>
-                    <Field label="Start time"><input type="time" name="start" value={form.start} onChange={change} required /></Field>
-                    <Field label="End time"><input type="time" name="end" value={form.end} onChange={change} required /></Field>
-                    <Field label="Venue"><input name="room" value={form.room} onChange={change} required maxLength={150} /></Field>
+                    <Field label="Start time" error={errors.start}>
+                        <input type="time" name="start" aria-invalid={Boolean(errors.start)} value={form.start} onChange={change} />
+                    </Field>
+                    <Field label="End time" error={errors.end}>
+                        <input type="time" name="end" aria-invalid={Boolean(errors.end)} value={form.end} onChange={change} />
+                    </Field>
+                    <Field label="Venue" error={errors.room}>
+                        <input name="room" aria-invalid={Boolean(errors.room)} value={form.room} onChange={change} maxLength={150} />
+                    </Field>
                     {!editing && (
                         <>
-                            <Field label="Repeat">
-                                <select name="frequency" value={form.frequency} onChange={(event) =>
-                                    setForm({ ...form, frequency: event.target.value, until: "" })}>
-                                    <option value="once">Once</option>
-                                    <option value="weekly">Weekly</option>
-                                    <option value="monthly">Monthly (same calendar date)</option>
-                                </select>
-                            </Field>
+                            <AdminSelect label="Repeat" options={[
+                                { value: "once", label: "Once" },
+                                { value: "weekly", label: "Weekly" },
+                                { value: "monthly", label: "Monthly (same calendar date)" },
+                            ]} value={form.frequency} onChange={(frequency) =>
+                                setForm({ ...form, frequency, until: "" })} />
                             {form.frequency !== "once" && (
-                                <Field label="Repeat until">
-                                    <input type="date" name="until" min={form.date} value={form.until} onChange={change} required />
+                                <Field label="Repeat until" error={errors.until}>
+                                    <input type="date" name="until" min={form.date} aria-invalid={Boolean(errors.until)} value={form.until} onChange={change} />
                                 </Field>
                             )}
                         </>
