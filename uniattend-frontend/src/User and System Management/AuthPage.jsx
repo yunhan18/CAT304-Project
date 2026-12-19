@@ -1,5 +1,244 @@
-import { useEffect, useState } from "react";
-import { ArrowLeft, KeyRound, Mail, ScanFace } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Check, ChevronDown, KeyRound, Mail, ScanFace, X } from "lucide-react";
+
+export const STUDENT_FACULTIES = [
+  "Computer Sciences",
+  "Housing, Building and Planning",
+  "Industrial Technology",
+  "Pharmaceutical Sciences",
+  "Biological Sciences",
+  "Mathematical Sciences",
+  "Physics",
+  "Communication",
+  "Educational Studies",
+  "Management",
+  "Business",
+  "Arts",
+  "Humanities",
+  "Languages, Literacies and Translation",
+  "Social Sciences",
+  "Aerospace Engineering",
+  "Chemical Engineering",
+  "Civil Engineering",
+  "Electrical and Electronic Engineering",
+  "Materials and Mineral Resources Engineering",
+  "Mechanical Engineering",
+  "Dental Sciences",
+  "Health Sciences",
+  "Medical Sciences",
+];
+
+function FacultySelect({ value, onChange }) {
+  const containerRef = useRef(null);
+  const listRef = useRef(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const [searchText, setSearchText] = useState(value || "");
+  const [isFiltering, setIsFiltering] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setSearchText(value || "");
+      setIsFiltering(false);
+    }
+  }, [value, isOpen]);
+
+  const filteredOptions = isFiltering
+    ? STUDENT_FACULTIES.filter((item) =>
+      item.toLowerCase().includes(searchText.trim().toLowerCase())
+    )
+    : STUDENT_FACULTIES;
+
+  useEffect(() => {
+    function handleOutsideClick(event) {
+      if (containerRef.current && !containerRef.current.contains(event.target)) {
+        setIsOpen(false);
+        const exactMatch = STUDENT_FACULTIES.find(
+          (item) => item.toLowerCase() === searchText.trim().toLowerCase()
+        );
+        if (exactMatch) {
+          onChange(exactMatch);
+          setSearchText(exactMatch);
+        } else {
+          setSearchText(value || "");
+        }
+        setIsFiltering(false);
+      }
+    }
+
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [searchText, value, onChange]);
+
+  useEffect(() => {
+    if (!isOpen || !listRef.current) return;
+    const activeEl = listRef.current.querySelector("[data-highlighted='true']");
+    activeEl?.scrollIntoView({ block: "nearest" });
+  }, [highlightedIndex, isOpen]);
+
+  function selectOption(option) {
+    onChange(option);
+    setSearchText(option);
+    setIsFiltering(false);
+    setIsOpen(false);
+  }
+
+  function handleInputChange(e) {
+    const next = e.target.value;
+    setSearchText(next);
+    setIsFiltering(true);
+    setIsOpen(true);
+    setHighlightedIndex(0);
+    if (!next.trim()) {
+      onChange("");
+    } else {
+      const exactMatch = STUDENT_FACULTIES.find(
+        (item) => item.toLowerCase() === next.trim().toLowerCase()
+      );
+      onChange(exactMatch || "");
+    }
+  }
+
+  function handleKeyDown(e) {
+    if (!isOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      setIsOpen(true);
+      const selectedIdx = STUDENT_FACULTIES.indexOf(value);
+      setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
+      return;
+    }
+
+    if (!isOpen) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setHighlightedIndex((prev) =>
+        filteredOptions.length ? (prev + 1) % filteredOptions.length : 0
+      );
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setHighlightedIndex((prev) =>
+        filteredOptions.length
+          ? (prev - 1 + filteredOptions.length) % filteredOptions.length
+          : 0
+      );
+    } else if (e.key === "Enter") {
+      if (filteredOptions[highlightedIndex]) {
+        e.preventDefault();
+        selectOption(filteredOptions[highlightedIndex]);
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setIsOpen(false);
+      setSearchText(value || "");
+      setIsFiltering(false);
+    }
+  }
+
+  return (
+    <div className="ua-combobox" ref={containerRef}>
+      <div className="ua-combobox-control">
+        <input
+          type="text"
+          role="combobox"
+          aria-expanded={isOpen}
+          aria-autocomplete="list"
+          aria-controls="ua-faculty-listbox"
+          aria-label="Faculty / School"
+          placeholder="Search or select school..."
+          value={isOpen ? searchText : value}
+          onFocus={() => {
+            setIsOpen(true);
+            setSearchText(value || "");
+            setIsFiltering(false);
+            const selectedIdx = STUDENT_FACULTIES.indexOf(value);
+            setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
+          }}
+          onChange={handleInputChange}
+          onKeyDown={handleKeyDown}
+          autoComplete="off"
+          required
+        />
+        {(isOpen ? searchText : value) && (
+          <button
+            type="button"
+            className="ua-combobox-clear"
+            aria-label="Clear selection"
+            tabIndex={-1}
+            onMouseDown={(e) => {
+              e.preventDefault();
+              onChange("");
+              setSearchText("");
+              setIsFiltering(true);
+              setIsOpen(true);
+              setHighlightedIndex(0);
+            }}
+          >
+            <X size={14} />
+          </button>
+        )}
+        <button
+          type="button"
+          className={`ua-combobox-toggle ${isOpen ? "open" : ""}`}
+          aria-label="Toggle Faculty / School list"
+          tabIndex={-1}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            if (isOpen) {
+              setIsOpen(false);
+              setSearchText(value || "");
+              setIsFiltering(false);
+            } else {
+              setIsOpen(true);
+              setSearchText(value || "");
+              setIsFiltering(false);
+              const selectedIdx = STUDENT_FACULTIES.indexOf(value);
+              setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
+            }
+          }}
+        >
+          <ChevronDown size={16} />
+        </button>
+      </div>
+
+      {isOpen && (
+        <ul
+          id="ua-faculty-listbox"
+          role="listbox"
+          className="ua-combobox-menu"
+          ref={listRef}
+        >
+          {filteredOptions.length === 0 ? (
+            <li className="ua-combobox-empty">No matching faculty or school</li>
+          ) : (
+            filteredOptions.map((option, index) => {
+              const isSelected = option === value;
+              const isHighlighted = index === highlightedIndex;
+              return (
+                <li
+                  key={option}
+                  role="option"
+                  aria-selected={isSelected}
+                  data-highlighted={isHighlighted}
+                  className={`ua-combobox-option ${isSelected ? "selected" : ""} ${isHighlighted ? "highlighted" : ""
+                    }`}
+                  onMouseEnter={() => setHighlightedIndex(index)}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    selectOption(option);
+                  }}
+                >
+                  <span>{option}</span>
+                  {isSelected && <Check size={15} />}
+                </li>
+              );
+            })
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export default function AuthPage({
   onLogin,
@@ -71,7 +310,19 @@ export default function AuthPage({
   }, [initialResetCode, onVerifyResetCode, onClearResetCode]);
 
   const handleChange = (e) => {
-    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+    const { name, value } = e.target;
+    setForm((prev) => {
+      const next = { ...prev, [name]: value };
+      if (
+        name === "role" &&
+        value === "student" &&
+        next.department &&
+        !STUDENT_FACULTIES.includes(next.department)
+      ) {
+        next.department = "";
+      }
+      return next;
+    });
     setError("");
     setMessage("");
   };
@@ -188,6 +439,13 @@ export default function AuthPage({
     // Sign-up validation
     if (!form.name.trim() || !email || !form.idNumber.trim()) {
       setError("Please fill in all required fields.");
+      return;
+    }
+    if (
+      form.role === "student" &&
+      !STUDENT_FACULTIES.includes(form.department.trim())
+    ) {
+      setError("Please select your Faculty / School from the dropdown list.");
       return;
     }
     const emailParts = email.split("@");
@@ -327,7 +585,7 @@ export default function AuthPage({
                     <input
                       type="text"
                       name="idNumber"
-                      placeholder={form.role === "lecturer" ? "LEC-1042" : "STU-24018"}
+                      placeholder={form.role === "lecturer" ? "LEC-1042" : "23301234"}
                       value={form.idNumber}
                       onChange={handleChange}
                       required
@@ -335,12 +593,13 @@ export default function AuthPage({
                   </div>
                   <div className="ua-field">
                     <label>Faculty / School</label>
-                    <input
-                      type="text"
-                      name="department"
-                      placeholder="Computer Science"
+                    <FacultySelect
                       value={form.department}
-                      onChange={handleChange}
+                      onChange={(selected) => {
+                        setForm((prev) => ({ ...prev, department: selected }));
+                        setError("");
+                        setMessage("");
+                      }}
                     />
                   </div>
                 </div>
@@ -353,7 +612,9 @@ export default function AuthPage({
                 <input
                   type="email"
                   name="email"
-                  placeholder="name@uniattend.edu"
+                  placeholder={
+                    mode === "signup" ? `name@${signupDomain}` : "name@usm.my"
+                  }
                   value={form.email}
                   onChange={handleChange}
                   required

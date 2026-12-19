@@ -1,8 +1,9 @@
-export function Field({ label, children }) {
+export function Field({ label, children, error }) {
   return (
-    <label className="field">
+    <label className={`field${error ? " field-invalid" : ""}`}>
       <span>{label}</span>
       {children}
+      {error && <span className="field-error" role="alert">{error}</span>}
     </label>
   );
 }

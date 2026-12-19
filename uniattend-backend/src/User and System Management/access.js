@@ -70,7 +70,7 @@ export async function requireProfile(req, res, next) {
         req.profileRef = snap.ref;
         req.user = { ...profile, id: req.uid, email: req.identity.email || profile.email };
         requireValue(
-            ["student", "lecturer"].includes(req.user.role),
+            ["student", "lecturer", "admin"].includes(req.user.role),
             "Account has no valid role",
             403,
         );

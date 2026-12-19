@@ -238,6 +238,111 @@
     cursor: not-allowed;
 }
 
+.ua-combobox {
+    position: relative;
+    width: 100%;
+}
+
+.ua-combobox-control {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.ua-combobox-control input {
+    padding-right: 54px;
+    text-overflow: ellipsis;
+}
+
+.ua-combobox-clear,
+.ua-combobox-toggle {
+    position: absolute;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+}
+
+.ua-combobox-clear {
+    right: 28px;
+}
+
+.ua-combobox-toggle {
+    right: 6px;
+    transition: transform 0.18s ease, color 0.18s ease;
+}
+
+.ua-combobox-toggle.open {
+    transform: rotate(180deg);
+    color: var(--primary);
+}
+
+.ua-combobox-clear:hover,
+.ua-combobox-toggle:hover {
+    color: var(--text);
+    background: var(--surface-muted);
+}
+
+.ua-combobox-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 40;
+    min-width: max(100%, 275px);
+    max-width: min(360px, calc(100vw - 56px));
+    max-height: 230px;
+    overflow-y: auto;
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: 0 14px 34px #060a1533;
+}
+
+.ua-combobox-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    color: var(--text);
+    font-size: 13.5px;
+    line-height: 1.4;
+    cursor: pointer;
+}
+
+.ua-combobox-option.highlighted {
+    background: var(--surface-muted);
+}
+
+.ua-combobox-option.selected {
+    background: var(--primary-light);
+    color: var(--primary);
+    font-weight: 600;
+}
+
+.ua-combobox-option svg {
+    flex-shrink: 0;
+    color: var(--primary);
+}
+
+.ua-combobox-empty {
+    padding: 12px 11px;
+    color: var(--muted);
+    font-size: 13.5px;
+    text-align: center;
+}
+
 .ua-btn {
     display: inline-flex;
     align-items: center;

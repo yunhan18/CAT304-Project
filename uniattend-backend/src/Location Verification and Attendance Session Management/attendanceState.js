@@ -7,6 +7,7 @@ export async function loadCourseAttendance(course, user) {
   const sessions = [];
   const cancelledSessions = [];
   for (const snapshot of snapshots.docs) {
+    if (user.role === "lecturer" && snapshot.get("lecturer_id") !== user.id) continue;
     if (user.role === "student" && !(snapshot.get("records") ?? []).some((record) => record.student === user.id))
       continue;
     const session = await finalizeSession(snapshot);

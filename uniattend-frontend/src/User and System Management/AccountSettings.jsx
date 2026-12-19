@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { UserRound, ShieldCheck } from "lucide-react";
-import FaceRegistration from "../AI Facial Recognition Attendance/FaceRegistration.jsx";
 
 export default function AccountSettings({ currentUser, onUpdateProfile, onChangePassword }) {
     const student = currentUser.role === "student";
@@ -62,7 +61,7 @@ export default function AccountSettings({ currentUser, onUpdateProfile, onChange
                 <div className="ua-identity-avatar">{initials}</div>
                 <div className="ua-identity-main">
                     <h2>{currentUser.name}</h2>
-                    <p>{student ? "Student" : "Lecturer"}{currentUser.department ? ` · ${currentUser.department}` : ""}</p>
+                    <p>{currentUser.role === "admin" ? "Administrator" : student ? "Student" : "Lecturer"}{currentUser.department ? ` · ${currentUser.department}` : ""}</p>
                     <span className="ua-university-name">Universiti Sains Malaysia</span>
                 </div>
             </section>
@@ -112,7 +111,6 @@ export default function AccountSettings({ currentUser, onUpdateProfile, onChange
                     </form>
                 </section>
             </div>
-            {student && <FaceRegistration />}
         </div>
     );
 }

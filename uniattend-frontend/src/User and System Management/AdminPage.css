@@ -13,6 +13,190 @@
     margin-bottom: 16px;
 }
 
+.uni-admin .admin-fields > .field {
+    margin-bottom: 0;
+}
+
+.uni-admin .admin-fields > .admin-actions,
+.uni-admin .admin-fields > button {
+    align-self: end;
+}
+
+.uni-admin .admin-fields > .admin-actions,
+.uni-admin .admin-fields > button {
+    min-height: 40px;
+}
+
+.uni-admin .admin-fields > button {
+    margin-bottom: 0;
+}
+
+.uni-admin .field-error {
+    color: #b42332;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.uni-admin .field-invalid input,
+.uni-admin .field-invalid select {
+    border-color: #c62838;
+}
+
+.uni-admin .field-invalid input:focus,
+.uni-admin .field-invalid select:focus {
+    outline-color: #f0a3ab;
+}
+
+/* Searchable dropdown styling follows the signup faculty picker. */
+.uni-admin .admin-combobox {
+    position: relative;
+    width: 100%;
+}
+
+.uni-admin .admin-combobox-control {
+    position: relative;
+}
+
+.uni-admin .admin-combobox-control input {
+    padding-right: 54px;
+}
+
+.uni-admin .admin-combobox-control button {
+    position: absolute;
+    top: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    min-height: 24px;
+    padding: 0;
+    transform: translateY(-50%);
+    border-radius: 6px;
+    background: transparent;
+    color: #72758a;
+}
+
+.uni-admin .admin-combobox-control button:hover {
+    background: #efecff;
+    color: #514a78;
+}
+
+.uni-admin .admin-combobox-clear {
+    right: 28px;
+}
+
+.uni-admin .admin-combobox-toggle {
+    right: 6px;
+    transition: transform 180ms ease, color 180ms ease;
+}
+
+.uni-admin .admin-combobox-toggle.open {
+    transform: translateY(-50%) rotate(180deg);
+    color: #6b58d5;
+}
+
+.uni-admin .admin-combobox-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 40;
+    min-width: max(100%, 275px);
+    max-width: min(360px, calc(100vw - 56px));
+    max-height: 230px;
+    overflow-y: auto;
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+    border: 1px solid #dfe1eb;
+    border-radius: 12px;
+    background: white;
+    box-shadow: 0 14px 34px #060a1533;
+}
+
+.uni-admin .admin-combobox-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    color: #30344c;
+    font-size: 13.5px;
+    line-height: 1.4;
+    cursor: pointer;
+}
+
+.uni-admin .admin-combobox-option.highlighted {
+    background: #f6f8fb;
+}
+
+.uni-admin .admin-combobox-option.selected {
+    background: #efecff;
+    color: #5141bd;
+    font-weight: 600;
+}
+
+.uni-admin .admin-combobox-option svg {
+    flex-shrink: 0;
+    color: #6b58d5;
+}
+
+.uni-admin .admin-combobox-empty {
+    padding: 12px 11px;
+    color: #72758a;
+    font-size: 13.5px;
+    text-align: center;
+}
+
+.app-shell[data-theme="dark"] .uni-admin .admin-combobox-menu {
+    border-color: #38445e;
+    background: #202b42;
+}
+
+.app-shell[data-theme="dark"] .uni-admin .admin-combobox-option {
+    color: #dce5ff;
+}
+
+.app-shell[data-theme="dark"] .uni-admin .admin-combobox-option.highlighted,
+.app-shell[data-theme="dark"] .uni-admin .admin-combobox-option.selected {
+    background: #302a52;
+    color: #d1c6ff;
+}
+
+.app-shell[data-theme="dark"] .uni-admin .admin-combobox-empty {
+    color: #aab6cf;
+}
+
+.uni-admin .admin-toast {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 20;
+    max-width: min(420px, calc(100vw - 32px));
+    padding: 14px 18px;
+    overflow: hidden;
+    border-radius: 9px;
+    background: #23834d;
+    color: white;
+    box-shadow: 0 8px 26px #172a2533;
+    animation: admin-toast-enter 300ms ease-out both;
+}
+
+.uni-admin .admin-toast.is-leaving {
+    animation: admin-toast-wipe 350ms ease-in both;
+}
+
+@keyframes admin-toast-enter {
+    from { opacity: 0; transform: translateX(120%); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes admin-toast-wipe {
+    from { clip-path: inset(0 0 0 0); opacity: 1; }
+    to { clip-path: inset(0 100% 0 0); opacity: 0; }
+}
+
 .uni-admin .admin-actions,
 .uni-admin .admin-roster-row {
     display: flex;
