@@ -16,6 +16,13 @@ export default function FaceRegistration() {
     const [cameraOpen, setCameraOpen] = useState(false);
     const [consentGiven, setConsentGiven] = useState(false);
 
+    const [verificationConsentGiven, setVerificationConsentGiven] =
+        useState(false);
+
+    const verificationTestEnabled =
+        import.meta.env.DEV &&
+        import.meta.env.VITE_FACE_VERIFICATION_TEST_MODE === "true";
+
 
     // Check facial registration status
     useEffect(() => {
@@ -170,10 +177,64 @@ export default function FaceRegistration() {
 
                     )}
 
+                    {registered && verificationTestEnabled && !cameraOpen && (
+
+                        <div className="face-consent">
+
+                            <h4>Facial Verification Testing</h4>
+
+                            <p>
+                                Test your registered facial profile using
+                                a live facial image. This test does not
+                                record attendance or modify your stored
+                                facial profile.
+                            </p>
+
+                            <label className="face-consent-checkbox">
+
+                                <input
+                                    type="checkbox"
+                                    checked={verificationConsentGiven}
+                                    onChange={(event) =>
+                                        setVerificationConsentGiven(
+                                            event.target.checked
+                                        )
+                                    }
+                                />
+
+                                <span>
+                                    I agree to process my facial image
+                                    for identity verification testing.
+                                </span>
+
+                            </label>
+
+                            <button
+                                type="button"
+                                className="ua-btn ua-btn-primary"
+                                disabled={!verificationConsentGiven}
+                                onClick={() => setCameraOpen(true)}
+                            >
+                                <ScanFace size={18} />
+                                Test Face Verification
+                            </button>
+
+                        </div>
+
+                    )}
+
                     {cameraOpen && (
 
                         <FaceCamera
-                            onClose={() => setCameraOpen(false)}
+
+                            mode={registered ? "verification" : "registration"}
+
+                            onClose={() => {
+
+                                setCameraOpen(false);
+
+                                setVerificationConsentGiven(false);
+                            }}
 
                             onRegistered={() => {
 
@@ -183,6 +244,7 @@ export default function FaceRegistration() {
 
                                 setConsentGiven(false);
                             }}
+
                         />
 
                     )}

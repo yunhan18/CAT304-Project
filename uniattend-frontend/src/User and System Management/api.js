@@ -149,6 +149,87 @@ export async function testFaceStorage(imageBlob) {
     return result;
 }
 
+// Verify facial identity during controlled development testing
+export async function testFaceVerification(imageBlob) {
+
+    // Restrict verification to development testing
+    if (
+        !import.meta.env.DEV ||
+        import.meta.env.VITE_FACE_VERIFICATION_TEST_MODE !== "true"
+    ) {
+        throw new Error("Facial verification testing is disabled.");
+    }
+
+    // Validate JPEG image
+    if (
+        !(imageBlob instanceof Blob) ||
+        imageBlob.type !== "image/jpeg" ||
+        imageBlob.size === 0
+    ) {
+        throw new Error("A valid JPEG image is required.");
+    }
+
+    // Validate image size
+    if (imageBlob.size > 5 * 1024 * 1024) {
+        throw new Error("Image exceeds the 5 MB limit.");
+    }
+
+    // Send image to verification endpoint
+    const response = await apiFetch(
+        "face/verify?consentVersion=test-verify-v1",
+        {
+            method: "POST",
+
+            headers: {
+                "Content-Type": "image/jpeg",
+                "X-UniAttend": "1"
+            },
+
+            body: imageBlob
+        }
+    );
+
+    let result;
+
+    try {
+
+        result = await response.json();
+
+    } catch {
+
+        throw new Error(
+            `Invalid response from facial verification API (HTTP ${response.status}).`
+        );
+    }
+
+    // Handle API errors
+    if (!response.ok) {
+
+        const error = new Error(
+            result.error || "Facial verification failed."
+        );
+
+        error.status = response.status;
+
+        throw error;
+    }
+
+    // Validate verification response
+    if (
+        result.ok !== true ||
+        result.testMode !== true ||
+        typeof result.verified !== "boolean" ||
+        !Number.isFinite(result.similarity) ||
+        result.similarity < -1 ||
+        result.similarity > 1 ||
+        !Number.isFinite(result.threshold)
+    ) {
+        throw new Error("Invalid facial verification response.");
+    }
+
+    return result;
+}
+
 // Submit a facial image for development-stage extraction testing
 export async function testFaceExtraction(imageBlob) {
 

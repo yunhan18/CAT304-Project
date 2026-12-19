@@ -353,3 +353,8 @@
 .face-capture-controls button {
     margin: 6px 4px;
 }
+
+/* Space between consent checkbox and action button */
+.face-consent-checkbox + .ua-btn {
+    margin-top: 16px;
+}

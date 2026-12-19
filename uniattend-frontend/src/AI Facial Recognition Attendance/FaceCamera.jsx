@@ -9,13 +9,18 @@ import { detectHeadMovement } from "./HeadMovementDetection.js";
 
 import {
     testFaceExtraction,
-    testFaceStorage
+    testFaceStorage,
+    testFaceVerification
 } from "../User and System Management/api.js";
 
 import "./FaceRecognition.css";
 
 
-export default function FaceCamera({ onClose, onRegistered }) {
+export default function FaceCamera({
+    onClose,
+    onRegistered,
+    mode = "registration"
+}) {
 
     const videoRef = useRef(null);
     const canvasRef = useRef(null);
@@ -31,7 +36,15 @@ export default function FaceCamera({ onClose, onRegistered }) {
     const [submitting, setSubmitting] = useState(false);
     const [extractionResult, setExtractionResult] = useState(null);
     const [storageConsentGiven, setStorageConsentGiven] = useState(false);
+
+    const isVerification = mode === "verification";
+
+    const verificationTestEnabled =
+        import.meta.env.DEV &&
+        import.meta.env.VITE_FACE_VERIFICATION_TEST_MODE === "true";
+        
     const storageTestEnabled =
+        !isVerification &&
         import.meta.env.DEV &&
         import.meta.env.VITE_FACE_STORAGE_TEST_MODE === "true";
 
@@ -397,6 +410,52 @@ export default function FaceCamera({ onClose, onRegistered }) {
         }
     }
 
+    // Verify captured facial image
+    async function submitFaceVerification() {
+
+        if (
+            !isVerification ||
+            !verificationTestEnabled ||
+            !capturedImage ||
+            submitting
+        ) {
+            return;
+        }
+
+        setSubmitting(true);
+        setExtractionResult(null);
+
+        try {
+
+            // Convert captured JPEG into binary data
+            const imageResponse = await fetch(capturedImage);
+
+            const imageBlob = await imageResponse.blob();
+
+            // Send image to verification API
+            const result = await testFaceVerification(imageBlob);
+
+            // Display verification result
+            setExtractionResult({
+                success: result.verified,
+                message: result.message,
+                similarity: result.similarity,
+                threshold: result.threshold
+            });
+
+        } catch (error) {
+
+            setExtractionResult({
+                success: false,
+                message: error.message
+            });
+
+        } finally {
+
+            setSubmitting(false);
+        }
+    }
+
     // Test facial embedding extraction
     async function submitFaceExtraction() {
 
@@ -711,13 +770,21 @@ export default function FaceCamera({ onClose, onRegistered }) {
                             </p>
 
                             <p className="ua-muted">
-                                {import.meta.env.DEV
-                                    ? "You may submit this image for facial extraction testing. No facial profile will be stored."
-                                    : "Preview only. Your image has not been uploaded or registered."
+
+                                {isVerification
+
+                                    ? "Submit your captured facial image to compare it with your registered facial profile. No new facial profile will be stored."
+
+                                    : import.meta.env.DEV
+
+                                        ? "You may submit this image for facial extraction testing or controlled registration when enabled."
+
+                                        : "Preview only. Your image has not been uploaded or registered."
                                 }
+
                             </p>
 
-                            {import.meta.env.DEV && (
+                            {!isVerification && import.meta.env.DEV && (
 
                                 <button
                                     type="button"
@@ -729,6 +796,24 @@ export default function FaceCamera({ onClose, onRegistered }) {
                                         ? "Processing Facial Image..."
                                         : "Test Facial Extraction"
                                     }
+                                </button>
+
+                            )}
+
+                            {isVerification && verificationTestEnabled && (
+
+                                <button
+                                    type="button"
+                                    className="ua-btn ua-btn-primary"
+                                    disabled={submitting}
+                                    onClick={submitFaceVerification}
+                                >
+
+                                    {submitting
+                                        ? "Verifying Facial Identity..."
+                                        : "Verify Face (Test)"
+                                    }
+
                                 </button>
 
                             )}
@@ -783,6 +868,28 @@ export default function FaceCamera({ onClose, onRegistered }) {
                                 }>
                                     {extractionResult.message}
                                 </p>
+
+                            )}
+
+                            {isVerification &&
+                                extractionResult &&
+                                typeof extractionResult.similarity === "number" && (
+
+                                <div className="face-detection-status">
+
+                                    <p>
+                                        Similarity Score: {
+                                            extractionResult.similarity.toFixed(4)
+                                        }
+                                    </p>
+
+                                    <p>
+                                        Threshold: {
+                                            extractionResult.threshold
+                                        }
+                                    </p>
+
+                                </div>
 
                             )}
 
