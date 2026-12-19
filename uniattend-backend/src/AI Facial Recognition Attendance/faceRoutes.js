@@ -13,7 +13,10 @@ import {
     createFaceRepository
 } from "./faceRepository.js";
 
-import { extractEmbedding } from "./faceService.js";
+import {
+    extractEmbedding,
+    verifyFace
+} from "./faceService.js";
 
 
 // Initialize router and repository
@@ -24,6 +27,8 @@ const repository = createFaceRepository(db);
 const TEST_CONSENT_VERSION = "test-v1";
 
 const STORAGE_TEST_CONSENT_VERSION = "test-storage-v1";
+
+const VERIFICATION_TEST_CONSENT_VERSION = "test-verify-v1";
 
 const imageParser = express.raw({
     type: "image/jpeg",
@@ -282,5 +287,148 @@ faceRoutes.post(
                 "Facial embedding extracted successfully."
         });
 
+    }
+);
+
+// Endpoint 3: Verify student's facial identity
+faceRoutes.post(
+    "/api/face/verify",
+
+    requireStudent,
+
+    (req, res, next) => {
+
+        // Allow verification only during controlled testing
+        requireValue(
+            process.env.FACE_VERIFICATION_TEST_MODE === "true",
+            "Facial verification testing is disabled.",
+            403
+        );
+
+        // Restrict verification to authorized test account
+        const allowedUid =
+            process.env.FACE_VERIFICATION_TEST_UID;
+
+        requireValue(
+            allowedUid && req.uid === allowedUid,
+            "This account is not authorized for verification testing.",
+            403
+        );
+
+        // Validate consent version
+        requireValue(
+            req.query.consentVersion ===
+                VERIFICATION_TEST_CONSENT_VERSION,
+            "Facial verification consent is required.",
+            400
+        );
+
+        // Only accept JPEG images
+        requireValue(
+            req.is("image/jpeg"),
+            "Only JPEG images are supported.",
+            415
+        );
+
+        next();
+    },
+
+    imageParser,
+
+    async (req, res) => {
+
+        const studentId = req.uid;
+
+        // Validate authenticated student identity
+        requireValue(
+            typeof studentId === "string" &&
+                studentId.length > 0,
+            "Invalid student identity.",
+            401
+        );
+
+        // Validate uploaded image
+        const imageBuffer = req.body;
+
+        requireValue(
+            Buffer.isBuffer(imageBuffer) &&
+                imageBuffer.length >= 3,
+            "Facial image is required.",
+            400
+        );
+
+        // Preliminary JPEG signature check
+        requireValue(
+            imageBuffer[0] === 0xFF &&
+            imageBuffer[1] === 0xD8 &&
+            imageBuffer[2] === 0xFF,
+            "Invalid JPEG image.",
+            400
+        );
+
+        // Retrieve registered facial profile from Firebase
+        const profile =
+            await repository.getFaceProfile(studentId);
+
+        requireValue(
+            profile !== null,
+            "Facial profile is not registered.",
+            404
+        );
+
+        // Compare captured face with registered embedding
+        let aiResult;
+
+        try {
+
+            aiResult = await verifyFace(
+                imageBuffer,
+                profile.embedding
+            );
+
+        } catch (error) {
+
+            if (
+                error.message ===
+                "AI service request failed (400)."
+            ) {
+
+                return res.status(400).json({
+                    error:
+                        "Unable to verify facial identity. " +
+                        "Please provide a valid image containing exactly one face."
+                });
+            }
+
+            return res.status(503).json({
+                error:
+                    "Facial recognition service is unavailable."
+            });
+        }
+
+        // Validate AI verification response
+        requireValue(
+            aiResult.success === true &&
+                typeof aiResult.matched === "boolean" &&
+                Number.isFinite(aiResult.similarity) &&
+                aiResult.similarity >= -1 &&
+                aiResult.similarity <= 1 &&
+                Number.isFinite(aiResult.threshold),
+            "Invalid facial verification response.",
+            502
+        );
+
+        // Return verification result
+        res.json({
+            ok: true,
+            testMode: true,
+            verified: aiResult.matched,
+            similarity: aiResult.similarity,
+            threshold: aiResult.threshold,
+
+            message: aiResult.matched
+                ? "Facial verification successful."
+                : "Facial verification failed."
+        });
     }
 );
