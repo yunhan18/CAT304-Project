@@ -432,3 +432,66 @@ faceRoutes.post(
         });
     }
 );
+
+// Endpoint 4: Delete student's facial profile
+faceRoutes.post(
+    "/api/face/delete",
+
+    requireStudent,
+
+    async (req, res) => {
+
+        // Allow deletion only during controlled testing
+        requireValue(
+            process.env.FACE_DELETION_TEST_MODE === "true",
+            "Facial profile deletion testing is disabled.",
+            403
+        );
+
+        // Restrict deletion to authorized test account
+        const allowedUid =
+            process.env.FACE_DELETION_TEST_UID;
+
+        requireValue(
+            allowedUid && req.uid === allowedUid,
+            "This account is not authorized for deletion testing.",
+            403
+        );
+
+        // Validate request format
+        requireValue(
+            req.is("application/json"),
+            "JSON request is required.",
+            415
+        );
+
+        // Require explicit deletion confirmation
+        requireValue(
+            req.body?.confirm === true,
+            "Facial profile deletion must be confirmed.",
+            400
+        );
+
+        // Validate authenticated student identity
+        const studentId = req.uid;
+
+        requireValue(
+            typeof studentId === "string" &&
+                studentId.length > 0,
+            "Invalid student identity.",
+            401
+        );
+
+        // Delete only the authenticated student's facial profile
+        await repository.deleteFaceProfile(studentId);
+
+        // Return successful deletion result
+        res.json({
+            ok: true,
+            testMode: true,
+            registered: false,
+            message: "Facial profile removed successfully."
+        });
+
+    }
+);
