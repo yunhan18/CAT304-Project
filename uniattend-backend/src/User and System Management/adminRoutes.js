@@ -22,6 +22,18 @@ function courseCode(value) {
     return validId(text(value, 1, 32, "Course code").toUpperCase());
 }
 
+function matricKey(value) {
+    return validId(text(value, 1, 64, "Matric number").toUpperCase());
+}
+
+const enrollmentCol = () => db.collection("uniattendEnrollments");
+const malaysiaToday = () => new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+function isSessionEditable(session, now) {
+    return !session.cancelledAt && !session.attendance_opened &&
+        now < Math.min(stamp(session.date, session.start), stamp(session.date, session.opens));
+}
+
 const withId = (doc) => ({ ...doc.data(), id: doc.id });
 
 // A class that has not been cancelled and has not finished yet.
@@ -133,32 +145,76 @@ adminRoutes.get("/api/admin/overview", async (req, res) => {
 
 // Everything the admin console needs in one call. Sessions are limited to today onwards.
 adminRoutes.get("/api/admin/manage", async (req, res) => {
-    const today = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10); // Malaysia date (UTC+8)
-    const [users, courses, sessions, semesters, requests] = await Promise.all([
+    const today = malaysiaToday();
+    const [users, courses, sessions, semesters, requests, enrollmentDocs] = await Promise.all([
         col("users").get(),
         col("courses").get(),
         col("sessions").where("date", ">=", today).get(),
         col("semesters").get(),
         col("scheduleRequests").get(),
+        enrollmentCol().get(),
     ]);
 
-    res.json({
-        semesters: semesters.docs.map(withId).sort((a, b) => b.startDate.localeCompare(a.startDate)),
-        requests: requests.docs.map(withId).sort((a, b) => b.createdAt - a.createdAt),
-        accounts: users.docs.map((doc) => {
-            const { name, email, role, idNumber, department, status = "Active" } = doc.data();
-            return { id: doc.id, name, email, role, idNumber, department, status };
-        }),
-        courses: courses.docs.map((doc) => {
-            const {
-                name, lecturer, lecturer_id, lecturer_second_half, lecturer_second_half_id,
-                school, semesterId, students,
-            } = doc.data();
-            return {
-                code: doc.id, name, lecturer, lecturer_id, lecturer_second_half,
-                lecturer_second_half_id, school, semesterId, students: students ?? [],
+    const semesterList = semesters.docs.map(withId).sort((a, b) => b.startDate.localeCompare(a.startDate));
+    const semesterNames = new Map(semesterList.map((s) => [s.id, s.name]));
+    const accounts = users.docs.map((doc) => {
+        const { name, email, role, idNumber, department, status = "Active" } = doc.data();
+        return { id: doc.id, name, email, role, idNumber, department, status };
+    });
+    const accountById = new Map(accounts.map((account) => [account.id, account]));
+    const courseList = courses.docs.map((doc) => {
+        const {
+            name, lecturer, lecturer_id, lecturer_second_half, lecturer_second_half_id,
+            school, semesterId, students,
+        } = doc.data();
+        return {
+            code: doc.id, name, lecturer, lecturer_id, lecturer_second_half,
+            lecturer_second_half_id, school, semesterId, students: students ?? [],
+        };
+    });
+
+    // Combine stored enrollment records (including students awaiting sign-up) with any
+    // pre-existing course roster memberships so every enrolled student appears in the table.
+    const enrollmentMap = new Map();
+    for (const doc of enrollmentDocs.docs) {
+        const data = doc.data();
+        const matric = (data.matric || doc.id).trim().toUpperCase();
+        enrollmentMap.set(matric, {
+            matric,
+            courses: [...new Set(data.courses ?? [])],
+            semester: data.semester || semesterNames.get(data.semesterId) || "",
+            semesterId: data.semesterId || "",
+        });
+    }
+    for (const course of courseList) {
+        for (const member of course.students) {
+            const account = accountById.get(member.student);
+            const matric = account?.idNumber?.trim().toUpperCase();
+            if (!matric) continue;
+            const current = enrollmentMap.get(matric) ?? {
+                matric,
+                courses: [],
+                semester: semesterNames.get(course.semesterId) || "",
+                semesterId: course.semesterId || "",
             };
-        }),
+            if (!current.courses.includes(course.code)) current.courses.push(course.code);
+            if (!current.semester && course.semesterId) {
+                current.semester = semesterNames.get(course.semesterId) || "";
+                current.semesterId = course.semesterId;
+            }
+            enrollmentMap.set(matric, current);
+        }
+    }
+    const enrollments = [...enrollmentMap.values()]
+        .map((item) => ({ ...item, courses: [...item.courses].sort() }))
+        .sort((a, b) => a.matric.localeCompare(b.matric));
+
+    res.json({
+        semesters: semesterList,
+        requests: requests.docs.map(withId).sort((a, b) => b.createdAt - a.createdAt),
+        accounts,
+        courses: courseList,
+        enrollments,
         sessions: sessions.docs.map((doc) => {
             const { course, date, start, end, room, cancelledAt } = doc.data();
             return {
@@ -266,6 +322,19 @@ adminRoutes.post("/api/admin/course", async (req, res) => {
             );
         }
 
+        // When creating a new course, attach any registered active students already pre-enrolled for it.
+        let initialStudents = course?.students ?? [];
+        if (!course) {
+            const preEnrolled = await tx.get(enrollmentCol().where("courses", "array-contains", code));
+            if (!preEnrolled.empty) {
+                const matrics = new Set(preEnrolled.docs.map((doc) => (doc.get("matric") || doc.id).trim().toUpperCase()));
+                const studentDocs = await tx.get(col("users").where("role", "==", "student"));
+                initialStudents = studentDocs.docs
+                    .filter((doc) => isActive(doc.data()) && matrics.has(doc.get("idNumber")?.trim().toUpperCase()))
+                    .map((doc) => ({ student: doc.id, name: doc.get("name") || doc.id }));
+            }
+        }
+
         tx.set(ref, {
             name,
             lecturer_id: lecturerId,
@@ -274,7 +343,7 @@ adminRoutes.post("/api/admin/course", async (req, res) => {
             school,
             lecturer: lecturer?.name || "Unassigned",
             lecturer_second_half: secondLecturer?.name || lecturer?.name || "Unassigned",
-            students: course?.students ?? [],
+            students: initialStudents,
         }, { merge: true });
         tx.set(lock, { nonce: id() });
     });
@@ -523,6 +592,321 @@ adminRoutes.post("/api/admin/enrollment", async (req, res) => {
         tx.set(lock, { nonce: id() });
     });
     res.json({ ok: true });
+});
+
+// Applies semester enrollment upserts and deletions atomically, keeping uniattendEnrollments,
+// course rosters, and upcoming session attendance records in sync.
+async function applyEnrollmentChanges(tx, {
+    upserts = [],
+    deletedMatrics = [],
+    semester = "",
+    mode = "merge",
+    autoCreateCourses = false,
+    rejectSuspendedAdd = false,
+}) {
+    const lock = await lockSchedule(tx);
+    const [semestersSnap, studentsSnap, enrollmentsSnap, coursesSnap, sessionsSnap] = await Promise.all([
+        tx.get(col("semesters")),
+        tx.get(col("users").where("role", "==", "student")),
+        tx.get(enrollmentCol()),
+        tx.get(col("courses")),
+        tx.get(col("sessions").where("date", ">=", malaysiaToday())),
+    ]);
+
+    const now = seconds();
+    const semesterName = semester.trim();
+    const matchedSemester = semestersSnap.docs.find(
+        (doc) => doc.get("name")?.trim().toLowerCase() === semesterName.toLowerCase(),
+    );
+    const semesterId = matchedSemester?.id ?? "";
+
+    // Index student accounts by normalized matric number.
+    const studentsByMatric = new Map();
+    for (const doc of studentsSnap.docs) {
+        const data = doc.data();
+        const matric = data.idNumber?.trim().toUpperCase();
+        if (!matric) continue;
+        studentsByMatric.set(matric, [...(studentsByMatric.get(matric) ?? []), { id: doc.id, ...data }]);
+    }
+
+    // Track mutable course rosters in memory before writing.
+    const courseState = new Map();
+    for (const doc of coursesSnap.docs) {
+        const data = doc.data();
+        courseState.set(doc.id, {
+            code: doc.id,
+            data,
+            roster: new Map((data.students ?? []).map((member) => [member.student, member])),
+            isNew: false,
+            dirty: false,
+        });
+    }
+
+    const existingEnrollments = new Map(
+        enrollmentsSnap.docs.map((doc) => [(doc.get("matric") || doc.id).trim().toUpperCase(), doc]),
+    );
+
+    // Deduplicate upserts by matric while preserving their normalized course lists.
+    const upsertMap = new Map();
+    for (const entry of upserts) {
+        upsertMap.set(entry.matric, entry.courses);
+    }
+
+    // In replace mode, remove any existing enrollment in this semester not present in the CSV.
+    const toDelete = new Set(deletedMatrics);
+    if (mode === "replace") {
+        const targetLower = semesterName.toLowerCase();
+        for (const [matric, doc] of existingEnrollments) {
+            if (upsertMap.has(matric)) continue;
+            const docSem = (doc.get("semester") || "").trim().toLowerCase();
+            const docSemId = doc.get("semesterId") || "";
+            if ((targetLower && docSem === targetLower) || (semesterId && docSemId === semesterId)) {
+                toDelete.add(matric);
+            }
+        }
+    }
+
+    // Create placeholder course entries for unknown course codes when requested.
+    const createdCourses = [];
+    if (autoCreateCourses) {
+        for (const codes of upsertMap.values()) {
+            for (const code of codes) {
+                if (courseState.has(code)) continue;
+                courseState.set(code, {
+                    code,
+                    data: {
+                        name: `${code} (Placeholder)`,
+                        school: "",
+                        lecturer_id: "",
+                        lecturer_second_half_id: "",
+                        lecturer: "Unassigned",
+                        lecturer_second_half: "Unassigned",
+                        semesterId,
+                    },
+                    roster: new Map(),
+                    isNew: true,
+                    dirty: true,
+                });
+                createdCourses.push(code);
+            }
+        }
+    }
+
+    // Per-course roster diffs used to mirror changes into upcoming sessions.
+    const courseAdded = new Map();   // code -> Map<uid, { student, name }>
+    const courseRemoved = new Map(); // code -> Set<uid>
+    const recordAdd = (code, student) => {
+        const map = courseAdded.get(code) ?? new Map();
+        map.set(student.student, student);
+        courseAdded.set(code, map);
+    };
+    const recordRemove = (code, uid) => {
+        const set = courseRemoved.get(code) ?? new Set();
+        set.add(uid);
+        courseRemoved.set(code, set);
+    };
+
+    // Apply deletions for registered accounts.
+    for (const matric of toDelete) {
+        for (const account of studentsByMatric.get(matric) ?? []) {
+            for (const course of courseState.values()) {
+                if (!course.roster.has(account.id)) continue;
+                course.roster.delete(account.id);
+                course.dirty = true;
+                recordRemove(course.code, account.id);
+            }
+        }
+    }
+
+    // Apply upserts for registered accounts (unregistered matrics stay awaiting sign-up).
+    for (const [matric, desiredCodes] of upsertMap) {
+        const accounts = studentsByMatric.get(matric) ?? [];
+        const activeAccounts = accounts.filter(isActive);
+        requireValue(activeAccounts.length <= 1, `Multiple active student accounts share matric ${matric}.`, 409);
+
+        const desiredSet = new Set(desiredCodes);
+        if (activeAccounts.length === 0) {
+            if (accounts.length > 0 && rejectSuspendedAdd) {
+                const suspended = accounts[0];
+                const addsCourse = desiredCodes.some(
+                    (code) => courseState.has(code) && !courseState.get(code).roster.has(suspended.id),
+                );
+                requireValue(!addsCourse, `The account for ${matric} is suspended.`, 400);
+                // Allow removing courses from a suspended account.
+                for (const course of courseState.values()) {
+                    if (course.roster.has(suspended.id) && !desiredSet.has(course.code)) {
+                        course.roster.delete(suspended.id);
+                        course.dirty = true;
+                        recordRemove(course.code, suspended.id);
+                    }
+                }
+            }
+            continue;
+        }
+
+        const student = activeAccounts[0];
+        const member = { student: student.id, name: student.name || student.id };
+        for (const code of desiredCodes) {
+            const course = courseState.get(code);
+            if (!course || course.roster.has(student.id)) continue;
+            course.roster.set(student.id, member);
+            course.dirty = true;
+            recordAdd(code, member);
+        }
+        for (const course of courseState.values()) {
+            if (course.roster.has(student.id) && !desiredSet.has(course.code)) {
+                course.roster.delete(student.id);
+                course.dirty = true;
+                recordRemove(course.code, student.id);
+            }
+        }
+    }
+
+    // Mirror roster changes into editable upcoming sessions and verify no overlapping classes.
+    const sessionUpdates = new Map(); // sessionId -> { ref, records }
+    const activeSessions = [];
+    for (const doc of sessionsSnap.docs) {
+        const session = doc.data();
+        if (session.cancelledAt) continue;
+
+        let records = session.records ?? [];
+        if (isSessionEditable(session, now)) {
+            const removed = courseRemoved.get(session.course);
+            const added = courseAdded.get(session.course);
+            if (removed?.size || added?.size) {
+                let next = removed?.size
+                    ? records.filter((record) => !removed.has(record.student))
+                    : [...records];
+                if (added?.size) {
+                    const existingIds = new Set(next.map((record) => record.student));
+                    for (const student of added.values()) {
+                        if (existingIds.has(student.student)) continue;
+                        next.push({
+                            ...student,
+                            status: "Not marked",
+                            reason: "",
+                            review_note: "",
+                            updated: null,
+                        });
+                    }
+                }
+                if (next.length !== records.length || next.some((r, i) => r !== records[i])) {
+                    sessionUpdates.set(doc.id, { ref: doc.ref, records: next });
+                    records = next;
+                }
+            }
+        }
+        activeSessions.push({ id: doc.id, course: session.course, date: session.date, start: session.start, end: session.end, records });
+    }
+
+    if (courseAdded.size) {
+        const sessionsByDate = new Map();
+        for (const session of activeSessions) {
+            sessionsByDate.set(session.date, [...(sessionsByDate.get(session.date) ?? []), session]);
+        }
+        for (const [code, addedMap] of courseAdded) {
+            const addedIds = new Set(addedMap.keys());
+            for (const target of activeSessions) {
+                if (target.course !== code || !sessionUpdates.has(target.id)) continue;
+                const sameDay = sessionsByDate.get(target.date) ?? [];
+                const conflict = sameDay.some((other) =>
+                    other.id !== target.id &&
+                    other.course !== code &&
+                    target.start < other.end &&
+                    target.end > other.start &&
+                    other.records.some((record) => addedIds.has(record.student)),
+                );
+                requireValue(!conflict, "Enrollment would create an overlapping class for a student.", 409);
+            }
+        }
+    }
+
+    // Guard against Firestore's 500-write transaction limit.
+    const dirtyCourses = [...courseState.values()].filter((course) => course.dirty);
+    const deleteDocs = [...toDelete].filter((matric) => existingEnrollments.has(matric));
+    const totalWrites = deleteDocs.length + upsertMap.size + dirtyCourses.length + sessionUpdates.size + 1;
+    requireValue(totalWrites <= 450, "Too many records to update at once. Split the CSV into smaller files.", 400);
+
+    for (const matric of deleteDocs) {
+        tx.delete(enrollmentCol().doc(matric));
+    }
+    for (const [matric, courses] of upsertMap) {
+        tx.set(enrollmentCol().doc(matric), {
+            matric,
+            courses,
+            semester: semesterName,
+            semesterId,
+            updatedAt: now,
+        });
+    }
+    for (const course of dirtyCourses) {
+        const payload = { ...course.data, students: [...course.roster.values()] };
+        if (course.isNew) tx.create(col("courses").doc(course.code), payload);
+        else tx.update(col("courses").doc(course.code), { students: payload.students });
+    }
+    for (const { ref, records } of sessionUpdates.values()) {
+        tx.update(ref, { records });
+    }
+    tx.set(lock, { nonce: id() });
+
+    return { createdCourses };
+}
+
+// Bulk-imports student enrollment records from a parsed CSV (merge or replace mode).
+adminRoutes.post("/api/admin/enrollments/import", async (req, res) => {
+    const body = req.body ?? {};
+    const { records, mode = "merge", autoCreateCourses = true } = body;
+    const semester = text(body.semester ?? "Current Semester", 1, 120, "Semester");
+    requireValue(["merge", "replace"].includes(mode), "Invalid import mode.");
+    requireValue(typeof autoCreateCourses === "boolean", "Invalid auto-create setting.");
+    requireValue(Array.isArray(records) && records.length > 0 && records.length <= 200,
+        "Provide 1–200 student enrollment rows.");
+
+    const normalized = records.map((row) => {
+        const matric = matricKey(row?.matric);
+        requireValue(Array.isArray(row?.courses) && row.courses.length > 0 && row.courses.length <= 50,
+            `Provide 1–50 course codes for ${matric}.`);
+        return { matric, courses: [...new Set(row.courses.map(courseCode))] };
+    });
+
+    const result = await db.runTransaction((tx) =>
+        applyEnrollmentChanges(tx, { upserts: normalized, semester, mode, autoCreateCourses }),
+    );
+    const courseCount = new Set(normalized.flatMap((row) => row.courses)).size;
+    res.json({ ok: true, studentCount: normalized.length, courseCount, createdCourses: result.createdCourses });
+});
+
+// Creates or updates a single student's enrollment record by matric number.
+adminRoutes.post("/api/admin/enrollments/save", async (req, res) => {
+    const body = req.body ?? {};
+    const matric = matricKey(body.matric);
+    const semester = text(body.semester ?? "Current Semester", 1, 120, "Semester");
+    const { courses, autoCreateCourses = true } = body;
+    requireValue(typeof autoCreateCourses === "boolean", "Invalid auto-create setting.");
+    requireValue(Array.isArray(courses) && courses.length > 0 && courses.length <= 50,
+        "Provide 1–50 course codes.");
+    const normalizedCourses = [...new Set(courses.map(courseCode))];
+
+    const result = await db.runTransaction((tx) =>
+        applyEnrollmentChanges(tx, {
+            upserts: [{ matric, courses: normalizedCourses }],
+            semester,
+            mode: "merge",
+            autoCreateCourses,
+            rejectSuspendedAdd: true,
+        }),
+    );
+    res.json({ ok: true, matric, courses: normalizedCourses, createdCourses: result.createdCourses });
+});
+
+// Removes a student's enrollment record and unenrolls them from all courses.
+adminRoutes.post("/api/admin/enrollments/delete", async (req, res) => {
+    const body = req.body ?? {};
+    const matric = matricKey(body.matric);
+    await db.runTransaction((tx) =>
+        applyEnrollmentChanges(tx, { deletedMatrics: [matric] }),
+    );
+    res.json({ ok: true, matric });
 });
 
 // ---------- Semesters ----------

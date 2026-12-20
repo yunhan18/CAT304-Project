@@ -38,13 +38,17 @@ export default function AdminSelect({
         ? options.filter((option) => option.label.toLowerCase().includes(searchText.trim().toLowerCase()))
         : options;
 
-    // Discard unmatched text when focus moves outside the combobox.
+    // Commit an exact match / discard unmatched text when focus moves outside an open combobox.
     useEffect(() => {
         function handleOutsideClick(event) {
             if (containerRef.current?.contains(event.target)) return;
+            // A closed combobox has nothing to commit. Calling onChange here would re-fire the
+            // parent's handler on every click elsewhere on the page, which e.g. wiped the student
+            // chosen in a sibling dropdown whenever the course dropdown re-committed its value.
+            if (!isOpen) return;
             const exactMatch = findByLabel(options, searchText);
             if (exactMatch) {
-                onChange(exactMatch.value);
+                if (exactMatch.value !== value) onChange(exactMatch.value);
                 setSearchText(exactMatch.label);
             } else {
                 setSearchText(selected?.label ?? "");
@@ -55,7 +59,7 @@ export default function AdminSelect({
 
         document.addEventListener("mousedown", handleOutsideClick);
         return () => document.removeEventListener("mousedown", handleOutsideClick);
-    }, [onChange, options, searchText, selected?.label]);
+    }, [isOpen, onChange, options, searchText, selected?.label, value]);
 
     // Keep the highlighted option visible during keyboard navigation.
     useEffect(() => {

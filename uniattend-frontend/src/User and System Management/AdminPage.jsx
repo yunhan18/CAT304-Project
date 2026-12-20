@@ -70,19 +70,8 @@ export default function AdminPage({ user, theme, clock, appearance, busy, onLogo
     async function save(action, data, success) {
         setSaving(true);
         setError("");
-        let changed = 0;
         try {
-            let result;
-            if (action === "enrollment-import") {
-                // Imports are sent one course per request; track progress for partial-failure reporting.
-                for (const batch of data.batches) {
-                    await api("admin/enrollment", batch);
-                    changed++;
-                }
-                result = { count: changed };
-            } else {
-                result = await api("admin/" + action, data);
-            }
+            const result = await api("admin/" + action, data);
             setToast({
                 id: `${Date.now()}-${Math.random()}`,
                 text: typeof success === "function" ? success(result) : success,
@@ -91,13 +80,7 @@ export default function AdminPage({ user, theme, clock, appearance, busy, onLogo
             refresh();
             return true;
         } catch (failure) {
-            if (changed) {
-                // Some batches were already saved, so reload the data without clearing the error.
-                setRequest((value) => value + 1);
-                setError(`Saved ${changed} course batch(es) before stopping. ${failure.message}`);
-            } else {
-                setError(failure.message);
-            }
+            setError(failure.message);
             return false;
         } finally {
             setSaving(false);
@@ -143,7 +126,7 @@ export default function AdminPage({ user, theme, clock, appearance, busy, onLogo
                         {page === "Accounts" && <AdminMain accounts={management.accounts} userId={user.id} busy={saving} save={save} />}
                         {page === "Courses" && <AdminCourse {...management} busy={saving} save={save} />}
                         {page === "Classes" && <AdminClass {...management} busy={saving} save={save} />}
-                        {page === "Enrollments" && <AdminEnrollment {...management} busy={saving} save={save} showError={setError} />}
+                        {page === "Enrollments" && <AdminEnrollment {...management} busy={saving} save={save} />}
                     </>
                 )}
                 {overview && <>

@@ -237,3 +237,266 @@
 .uni-admin .admin-tabs button {
     padding: 8px 13px;
 }
+
+/* Enrollment page layout & controls */
+.uni-admin .admin-page-heading {
+    align-items: flex-start;
+    margin: 0 0 18px;
+}
+
+.uni-admin .admin-page-heading p {
+    margin: 4px 0 0;
+}
+
+.uni-admin .admin-panel-heading {
+    margin: 0 0 10px;
+}
+
+.uni-admin .admin-two-column {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: start;
+}
+
+.uni-admin .admin-two-column > .panel {
+    min-width: 0;
+}
+
+.uni-admin .admin-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.uni-admin .admin-form .field {
+    margin-bottom: 0;
+}
+
+.uni-admin .admin-form .admin-fields {
+    margin-bottom: 0;
+}
+
+.uni-admin .admin-full-btn {
+    width: 100%;
+}
+
+.uni-admin .admin-feedback {
+    padding: 13px 16px;
+    margin: 0 0 18px;
+    border-radius: 10px;
+    background: #e6f6ed;
+    color: #216e49;
+    font-weight: 500;
+}
+
+.uni-admin .admin-feedback.is-error {
+    background: #ffe9eb;
+    color: #9b3e4b;
+}
+
+.uni-admin .csv-format-box,
+.uni-admin .csv-preview-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px;
+    margin-bottom: 14px;
+    border: 1px solid #e1e3f0;
+    border-radius: 10px;
+    background: #f8f8fd;
+    font-size: 13px;
+}
+
+.uni-admin .csv-preview-box {
+    margin-bottom: 0;
+}
+
+.uni-admin .csv-format-box code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    color: #5141bd;
+}
+
+.uni-admin .csv-preview-box p {
+    margin: 0;
+    font-size: 13px;
+}
+
+.uni-admin .csv-preview-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 4px;
+    padding-top: 8px;
+    border-top: 1px solid #e4e5f1;
+}
+
+.uni-admin .csv-preview-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+}
+
+.uni-admin .admin-checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13.5px;
+    color: #464a63;
+    cursor: pointer;
+}
+
+.uni-admin .admin-checkbox-row input[type="checkbox"] {
+    width: auto;
+    margin: 0;
+    accent-color: #6b58d5;
+}
+
+.uni-admin .admin-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin-bottom: 12px;
+}
+
+.uni-admin .admin-toolbar h2 {
+    margin: 0;
+}
+
+.uni-admin .admin-toolbar-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.uni-admin .admin-toolbar-controls select {
+    width: auto;
+    min-width: 190px;
+}
+
+.uni-admin .admin-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 240px;
+}
+
+.uni-admin .admin-search svg {
+    position: absolute;
+    left: 12px;
+    color: #85879b;
+    pointer-events: none;
+}
+
+.uni-admin .admin-search input {
+    padding-left: 38px;
+}
+
+.uni-admin .admin-student-cell p {
+    margin: 2px 0 6px;
+    font-size: 12.5px;
+}
+
+.uni-admin .admin-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+}
+
+.uni-admin .badge.not-marked {
+    background: #eef0f7;
+    color: #5d627a;
+}
+
+.uni-admin .tag-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.uni-admin .course-pill {
+    display: inline-block;
+    padding: 4px 9px;
+    border-radius: 6px;
+    background: #efecff;
+    color: #5141bd;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.uni-admin .admin-icon-btn {
+    padding: 9px 10px;
+}
+
+.uni-admin .danger-icon-button {
+    color: #b42332;
+}
+
+.uni-admin .danger-icon-button:hover {
+    border-color: #f0b4bc;
+    background: #fff1f3;
+}
+
+.uni-admin .admin-empty-state {
+    margin: 18px 0 4px;
+    text-align: center;
+}
+
+.app-shell[data-theme="dark"] .uni-admin .csv-format-box,
+.app-shell[data-theme="dark"] .uni-admin .csv-preview-box {
+    border-color: #34415c;
+    background: #141c2f;
+}
+
+.app-shell[data-theme="dark"] .uni-admin .csv-format-box code {
+    color: #c7bbff;
+}
+
+.app-shell[data-theme="dark"] .uni-admin .csv-preview-list {
+    border-color: #303c54;
+}
+
+.app-shell[data-theme="dark"] .uni-admin .admin-checkbox-row {
+    color: #c8d3ea;
+}
+
+.app-shell[data-theme="dark"] .uni-admin .course-pill {
+    background: #302a52;
+    color: #d1c6ff;
+}
+
+.app-shell[data-theme="dark"] .uni-admin .badge.not-marked {
+    background: #27324a;
+    color: #bac6df;
+}
+
+.app-shell[data-theme="dark"] .uni-admin .admin-feedback {
+    background: #153b32;
+    color: #80d9b5;
+}
+
+.app-shell[data-theme="dark"] .uni-admin .admin-feedback.is-error {
+    background: #492b38;
+    color: #ffb4bd;
+}
+
+.app-shell[data-theme="dark"] .uni-admin .danger-icon-button {
+    color: #ffb4bd;
+}
+
+.app-shell[data-theme="dark"] .uni-admin .danger-icon-button:hover {
+    border-color: #7c3f4d;
+    background: #3d2230;
+}
+
+@media (max-width: 960px) {
+    .uni-admin .admin-two-column {
+        grid-template-columns: 1fr;
+    }
+}

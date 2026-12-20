@@ -73,14 +73,16 @@ function FacultySelect({ value, onChange }) {
     )
     : STUDENT_FACULTIES;
 
-  // Discard unmatched text when focus moves outside the combobox.
+  // Commit an exact match / discard unmatched text when focus moves outside an open combobox.
   useEffect(() => {
     function handleOutsideClick(event) {
       if (!containerRef.current || containerRef.current.contains(event.target)) return;
+      // Nothing to commit while closed; calling onChange would also clear the form's error banner.
+      if (!isOpen) return;
       setIsOpen(false);
       const exactMatch = findFaculty(searchText);
       if (exactMatch) {
-        onChange(exactMatch);
+        if (exactMatch !== value) onChange(exactMatch);
         setSearchText(exactMatch);
       } else {
         setSearchText(value || "");
@@ -90,7 +92,7 @@ function FacultySelect({ value, onChange }) {
 
     document.addEventListener("mousedown", handleOutsideClick);
     return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, [searchText, value, onChange]);
+  }, [isOpen, searchText, value, onChange]);
 
   // Keep the highlighted option visible during keyboard navigation.
   useEffect(() => {

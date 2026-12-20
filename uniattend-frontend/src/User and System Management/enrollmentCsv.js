@@ -101,5 +101,6 @@ export function parseEnrollmentCSV(text) {
     });
 
     const records = [...byMatric].map(([matric, courses]) => ({ matric, courses }));
-    return { records, skippedRows };
+    const courseCodes = [...new Set(records.flatMap((record) => record.courses))];
+    return { records, courseCodes, skippedRows };
 }
