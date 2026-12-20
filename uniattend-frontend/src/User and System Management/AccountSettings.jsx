@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { UserRound, ShieldCheck } from "lucide-react";
+import FaceRegistration from "../AI Facial Recognition Attendance/FaceRegistration.jsx";
 
 const emptyPasswords = { current: "", next: "", confirm: "" };
 const errorStatus = (text) => ({ type: "error", text });
@@ -176,6 +177,9 @@ export default function AccountSettings({ currentUser, onUpdateProfile, onChange
                     </form>
                 </section>
             </div>
+
+            {student && <FaceRegistration />}
+
         </div>
     );
 }

@@ -309,3 +309,43 @@ export async function testFaceExtraction(imageBlob) {
 
     return result;
 }
+
+// Delete facial profile during controlled development testing
+export async function testFaceDeletion(confirmed) {
+
+    // Restrict deletion to development testing
+    if (
+        !import.meta.env.DEV ||
+        import.meta.env.VITE_FACE_DELETION_TEST_MODE !== "true"
+    ) {
+        throw new Error(
+            "Facial profile deletion testing is disabled."
+        );
+    }
+
+    // Require explicit confirmation
+    if (confirmed !== true) {
+        throw new Error(
+            "Facial profile deletion must be confirmed."
+        );
+    }
+
+    // Send deletion request
+    const result = await api(
+        "face/delete",
+        { confirm: true }
+    );
+
+    // Validate deletion response
+    if (
+        result.ok !== true ||
+        result.testMode !== true ||
+        result.registered !== false
+    ) {
+        throw new Error(
+            "Invalid facial profile deletion response."
+        );
+    }
+
+    return result;
+}

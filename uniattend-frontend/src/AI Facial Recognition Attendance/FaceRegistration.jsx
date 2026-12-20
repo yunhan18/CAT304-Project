@@ -1,8 +1,15 @@
 
 import { useEffect, useState } from "react";
-import { ScanFace, Camera } from "lucide-react";
+import {
+    ScanFace,
+    Camera,
+    Trash2
+} from "lucide-react";
 
-import { api } from "../User and System Management/api.js";
+import {
+    api,
+    testFaceDeletion
+} from "../User and System Management/api.js";
 
 import FaceCamera from "./FaceCamera.jsx";
 import "./FaceRecognition.css";
@@ -22,6 +29,14 @@ export default function FaceRegistration() {
     const verificationTestEnabled =
         import.meta.env.DEV &&
         import.meta.env.VITE_FACE_VERIFICATION_TEST_MODE === "true";
+
+    const [deleting, setDeleting] = useState(false);
+
+    const [deletionStatus, setDeletionStatus] = useState(null);
+
+    const deletionTestEnabled =
+        import.meta.env.DEV &&
+        import.meta.env.VITE_FACE_DELETION_TEST_MODE === "true";
 
 
     // Check facial registration status
@@ -60,6 +75,61 @@ export default function FaceRegistration() {
         };
 
     }, []);
+
+    // Delete the registered facial profile
+    async function handleFaceDeletion() {
+
+        if (
+            !registered ||
+            !deletionTestEnabled ||
+            deleting ||
+            cameraOpen
+        ) {
+            return;
+        }
+
+        // Ask the student to confirm deletion
+        const confirmed = window.confirm(
+            "Are you sure you want to delete your facial profile?\n\n" +
+            "Your stored facial embedding will be removed. " +
+            "You must register again before using facial verification."
+        );
+
+        if (!confirmed) return;
+
+        setDeleting(true);
+        setDeletionStatus(null);
+
+        try {
+
+            const result = await testFaceDeletion(confirmed);
+
+            // Reset registration state
+            setRegistered(false);
+
+            setCameraOpen(false);
+
+            setConsentGiven(false);
+
+            setVerificationConsentGiven(false);
+
+            setDeletionStatus({
+                success: true,
+                message: result.message
+            });
+
+        } catch (error) {
+
+            setDeletionStatus({
+                success: false,
+                message: error.message
+            });
+
+        } finally {
+
+            setDeleting(false);
+        }
+    }
 
 
     return (
@@ -109,6 +179,21 @@ export default function FaceRegistration() {
                         </span>
 
                     </div>
+
+                    {deletionStatus && (
+
+                        <div
+                            role={deletionStatus.success ? "status" : "alert"}
+                            className={
+                                deletionStatus.success
+                                    ? "ua-alert ua-alert-success"
+                                    : "ua-alert ua-alert-error"
+                            }
+                        >
+                            {deletionStatus.message}
+                        </div>
+
+                    )}
 
                     
                     {!registered && (
@@ -212,11 +297,43 @@ export default function FaceRegistration() {
                             <button
                                 type="button"
                                 className="ua-btn ua-btn-primary"
-                                disabled={!verificationConsentGiven}
+                                disabled={!verificationConsentGiven || deleting}
                                 onClick={() => setCameraOpen(true)}
                             >
                                 <ScanFace size={18} />
                                 Test Face Verification
+                            </button>
+
+                        </div>
+
+                    )}
+
+                    {registered &&
+                        deletionTestEnabled &&
+                        !cameraOpen && (
+
+                        <div className="face-delete-section">
+
+                            <h4>Remove Facial Profile</h4>
+
+                            <p className="ua-muted">
+                                Delete your registered facial embedding.
+                                You will need to register your face again
+                                before using facial verification.
+                            </p>
+
+                            <button
+                                type="button"
+                                className="ua-btn face-delete-button"
+                                disabled={deleting}
+                                onClick={handleFaceDeletion}
+                            >
+                                <Trash2 size={18} />
+
+                                {deleting
+                                    ? "Deleting Facial Profile..."
+                                    : "Delete Facial Profile (Test)"
+                                }
                             </button>
 
                         </div>

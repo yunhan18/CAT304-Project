@@ -358,3 +358,33 @@
 .face-consent-checkbox + .ua-btn {
     margin-top: 16px;
 }
+
+/* Facial profile deletion section */
+.face-delete-section {
+    margin-top: 24px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+}
+
+.face-delete-section h4 {
+    margin-bottom: 8px;
+}
+
+.face-delete-button {
+    margin-top: 12px;
+    color: #dc2626;
+    border: 1px solid #dc2626;
+    background: transparent;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.face-delete-button:hover:not(:disabled) {
+    background: rgba(220, 38, 38, 0.08);
+}
+
+.face-delete-button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
