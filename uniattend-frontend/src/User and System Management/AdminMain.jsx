@@ -3,10 +3,17 @@ import { Field } from "./FormElements";
 
 export default function AdminMain({ accounts, userId, busy, save }) {
     const [search, setSearch] = useState("");
+    const query = search.trim().toLowerCase();
     const visible = accounts.filter((account) =>
         [account.name, account.email, account.idNumber, account.role]
-            .some((value) => value?.toLowerCase().includes(search.trim().toLowerCase()))
+            .some((value) => value?.toLowerCase().includes(query))
     );
+
+    // Toggles between Active and Suspended; the backend rejects changes to your own account.
+    function toggleStatus(account) {
+        const status = account.status === "Active" ? "Suspended" : "Active";
+        save("account-status", { uid: account.id, status }, `Account status: ${status}.`);
+    }
 
     return (
         <section className="panel">
@@ -24,11 +31,9 @@ export default function AdminMain({ accounts, userId, busy, save }) {
                             <td>{account.name}</td><td>{account.email}</td><td>{account.idNumber}</td>
                             <td>{account.id === userId ? "admin" : account.role}</td><td>{account.status}</td>
                             <td>
+                                {/* Admins and the signed-in user cannot be suspended from here. */}
                                 {account.id !== userId && ["student", "lecturer"].includes(account.role) && (
-                                    <button type="button" className="secondary" disabled={busy} onClick={() => {
-                                        const status = account.status === "Active" ? "Suspended" : "Active";
-                                        save("account-status", { uid: account.id, status }, `Account status: ${status}.`);
-                                    }}>
+                                    <button type="button" className="secondary" disabled={busy} onClick={() => toggleStatus(account)}>
                                         {account.status === "Active" ? "Suspend" : "Activate"}
                                     </button>
                                 )}

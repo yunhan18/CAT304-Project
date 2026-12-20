@@ -15,7 +15,7 @@ const empty = {
 const emptyTerm = { name: "", startDate: "", endDate: "" };
 
 export default function AdminCourse({ accounts, courses, semesters, busy, save }) {
-    const [term, setTerm] = useState(emptyTerm);
+    const [term, setTerm] = useState(emptyTerm); // semester form; has an `id` while editing
     const [form, setForm] = useState(empty);
     const [editing, setEditing] = useState(false);
     const [assignment, setAssignment] = useState({ lecturerId: "", codes: [] });
@@ -36,25 +36,35 @@ export default function AdminCourse({ accounts, courses, semesters, busy, save }
     const semesterOptions = semesters.map((semester) => ({ value: semester.id, label: semester.name }));
     const courseOptions = courses.map((course) => ({ value: course.code, label: `${course.code} · ${course.name}` }));
 
+    const clearError = (...names) =>
+        setErrors((current) => ({ ...current, ...Object.fromEntries(names.map((name) => [name, ""])) }));
+
     function updateForm(name, value) {
         setForm((current) => ({ ...current, [name]: value }));
-        setErrors((current) => ({ ...current, [name]: "" }));
+        clearError(name);
+    }
+
+    // Updates a semester field and clears the matching error key.
+    function updateTerm(name, value, errorKey = name) {
+        setTerm((current) => ({ ...current, [name]: value }));
+        clearError(errorKey);
     }
 
     async function submit(event) {
         event.preventDefault();
-        const nextErrors = {};
-        if (!form.code.trim()) nextErrors.code = "Course code not entered.";
-        if (!form.name.trim()) nextErrors.name = "Course name not entered.";
-        if (!form.school) nextErrors.school = "Select the school providing this course.";
+        const found = {};
+        if (!form.code.trim()) found.code = "Course code not entered.";
+        if (!form.name.trim()) found.name = "Course name not entered.";
+        if (!form.school) found.school = "Select the school providing this course.";
         if (form.secondLecturerId && !form.firstLecturerId) {
-            nextErrors.firstLecturerId = "Select a First Half lecturer first.";
+            found.firstLecturerId = "Select a First Half lecturer first.";
         }
+        // A separate second-half lecturer needs a semester to know when the handover happens.
         if (form.secondLecturerId && form.secondLecturerId !== form.firstLecturerId && !form.semesterId) {
-            nextErrors.semesterId = "Assign a semester to define the lecturer handover.";
+            found.semesterId = "Assign a semester to define the lecturer handover.";
         }
-        setErrors(nextErrors);
-        if (Object.keys(nextErrors).length) return;
+        setErrors(found);
+        if (Object.keys(found).length) return;
 
         if (await save("course", { ...form, editing }, `Course ${form.code.toUpperCase()} saved.`)) {
             setForm(empty);
@@ -64,14 +74,48 @@ export default function AdminCourse({ accounts, courses, semesters, busy, save }
 
     async function saveSemester(event) {
         event.preventDefault();
-        const nextErrors = {};
-        if (!term.name.trim()) nextErrors.termName = "Semester name not entered.";
-        if (!term.startDate) nextErrors.startDate = "Start date not entered.";
-        if (!term.endDate) nextErrors.endDate = "End date not entered.";
-        else if (term.startDate && term.endDate < term.startDate) nextErrors.endDate = "End date must be after the start date.";
-        setErrors(nextErrors);
-        if (Object.keys(nextErrors).length) return;
+        const found = {};
+        if (!term.name.trim()) found.termName = "Semester name not entered.";
+        if (!term.startDate) found.startDate = "Start date not entered.";
+        if (!term.endDate) found.endDate = "End date not entered.";
+        else if (term.startDate && term.endDate < term.startDate) found.endDate = "End date must be on or after the start date.";
+        setErrors(found);
+        if (Object.keys(found).length) return;
         if (await save("semester", term, "Semester saved.")) setTerm(emptyTerm);
+    }
+
+    // Changing the school drops any selected lecturer who belongs to neither the new nor the
+    // previously selected school (the latter keeps an existing assignment when re-selecting it).
+    function changeSchool(school) {
+        setForm((current) => {
+            const keep = (lecturerId) => {
+                const lecturer = allLecturers.find(({ id }) => id === lecturerId);
+                return lecturer && (lecturer.department === school || current.school === school) ? lecturerId : "";
+            };
+            return {
+                ...current,
+                school,
+                firstLecturerId: keep(current.firstLecturerId),
+                secondLecturerId: keep(current.secondLecturerId),
+            };
+        });
+        clearError("school", "firstLecturerId", "secondLecturerId");
+    }
+
+    // Loads a course into the form; a second lecturer equal to the first is shown as blank.
+    function editCourse(course) {
+        setEditing(true);
+        setForm({
+            code: course.code,
+            name: course.name,
+            school: course.school || "",
+            firstLecturerId: course.lecturer_id || "",
+            secondLecturerId: course.lecturer_second_half_id &&
+                course.lecturer_second_half_id !== course.lecturer_id
+                ? course.lecturer_second_half_id : "",
+            semesterId: course.semesterId || "",
+        });
+        setErrors({});
     }
 
     return (
@@ -81,24 +125,15 @@ export default function AdminCourse({ accounts, courses, semesters, busy, save }
                 <form className="admin-fields" noValidate onSubmit={saveSemester}>
                     <Field label="Semester name" error={errors.termName}>
                         <input aria-invalid={Boolean(errors.termName)} value={term.name}
-                               onChange={(event) => {
-                                   setTerm({ ...term, name: event.target.value });
-                                   setErrors((current) => ({ ...current, termName: "" }));
-                               }} />
+                               onChange={(event) => updateTerm("name", event.target.value, "termName")} />
                     </Field>
                     <Field label="Start date" error={errors.startDate}>
                         <input type="date" aria-invalid={Boolean(errors.startDate)} value={term.startDate}
-                               onChange={(event) => {
-                                   setTerm({ ...term, startDate: event.target.value });
-                                   setErrors((current) => ({ ...current, startDate: "" }));
-                               }} />
+                               onChange={(event) => updateTerm("startDate", event.target.value)} />
                     </Field>
                     <Field label="End date" error={errors.endDate}>
                         <input type="date" min={term.startDate} aria-invalid={Boolean(errors.endDate)} value={term.endDate}
-                               onChange={(event) => {
-                                   setTerm({ ...term, endDate: event.target.value });
-                                   setErrors((current) => ({ ...current, endDate: "" }));
-                               }} />
+                               onChange={(event) => updateTerm("endDate", event.target.value)} />
                     </Field>
                     <div className="admin-actions">
                         <button disabled={busy}>Save semester</button>
@@ -138,21 +173,7 @@ export default function AdminCourse({ accounts, courses, semesters, busy, save }
                         value={form.school}
                         error={errors.school}
                         placeholder="Type or select a school..."
-                        onChange={(school) => {
-                            setForm((current) => {
-                                const first = allLecturers.find((lecturer) => lecturer.id === current.firstLecturerId);
-                                const second = allLecturers.find((lecturer) => lecturer.id === current.secondLecturerId);
-                                return {
-                                    ...current,
-                                    school,
-                                    firstLecturerId: first && (first.department === school || current.school === school)
-                                        ? current.firstLecturerId : "",
-                                    secondLecturerId: second && (second.department === school || current.school === school)
-                                        ? current.secondLecturerId : "",
-                                };
-                            });
-                            setErrors((current) => ({ ...current, school: "", firstLecturerId: "", secondLecturerId: "" }));
-                        }}
+                        onChange={changeSchool}
                     />
                     <AdminSelect
                         label="First Half lecturer"
@@ -165,9 +186,10 @@ export default function AdminCourse({ accounts, courses, semesters, busy, save }
                             setForm((current) => ({
                                 ...current,
                                 firstLecturerId,
+                                // The second half is optional; drop it if it now duplicates the first.
                                 secondLecturerId: current.secondLecturerId === firstLecturerId ? "" : current.secondLecturerId,
                             }));
-                            setErrors((current) => ({ ...current, firstLecturerId: "", secondLecturerId: "" }));
+                            clearError("firstLecturerId", "secondLecturerId");
                         }}
                     />
                     <AdminSelect
@@ -209,6 +231,7 @@ export default function AdminCourse({ accounts, courses, semesters, busy, save }
                     }))} value={assignment.lecturerId} error={errors.assignmentLecturer}
                                  placeholder="Type to find a lecturer..."
                                  onChange={(lecturerId) => {
+                                     // Pre-tick the courses this lecturer already teaches (first half).
                                      setAssignment({
                                          lecturerId,
                                          codes: courses.filter((course) => course.lecturer_id === lecturerId)
@@ -247,20 +270,7 @@ export default function AdminCourse({ accounts, courses, semesters, busy, save }
                                 <td>{course.lecturer_second_half || course.lecturer || "Unassigned"}</td>
                                 <td>{semesters.find((semester) => semester.id === course.semesterId)?.name ?? "—"}</td>
                                 <td>{course.students.length}</td>
-                                <td><button type="button" className="secondary" disabled={busy} onClick={() => {
-                                    setEditing(true);
-                                    setForm({
-                                        code: course.code,
-                                        name: course.name,
-                                        school: course.school || "",
-                                        firstLecturerId: course.lecturer_id || "",
-                                        secondLecturerId: course.lecturer_second_half_id &&
-                                            course.lecturer_second_half_id !== course.lecturer_id
-                                            ? course.lecturer_second_half_id : "",
-                                        semesterId: course.semesterId || "",
-                                    });
-                                    setErrors({});
-                                }}>Edit</button>
+                                <td><button type="button" className="secondary" disabled={busy} onClick={() => editCourse(course)}>Edit</button>
                                     <button type="button" className="secondary" disabled={busy} onClick={() => {
                                         if (window.confirm(`Delete unused course ${course.code}?`)) {
                                             save("delete-course", { code: course.code }, "Course deleted.");

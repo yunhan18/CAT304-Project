@@ -4,38 +4,58 @@ import { Field } from "./FormElements";
 
 const empty = { course: "", date: "", start: "", end: "", room: "", until: "", frequency: "once" };
 
+const frequencyOptions = [
+    { value: "once", label: "Once" },
+    { value: "weekly", label: "Weekly" },
+    { value: "monthly", label: "Monthly (same calendar date)" },
+];
+
 export default function AdminClass({ courses, sessions, requests, busy, save }) {
     const [form, setForm] = useState(empty);
-    const [editing, setEditing] = useState(null);
-    const [notes, setNotes] = useState({});
+    const [editing, setEditing] = useState(null); // id of the class being edited, if any
+    const [notes, setNotes] = useState({}); // review notes keyed by request id
     const [errors, setErrors] = useState({});
-    const courseOptions = courses.filter((course) => course.lecturer_id || course.lecturer_second_half_id).map((course) => ({
-        value: course.code,
-        label: `${course.code} · ${course.name}`,
-    }));
+    // Only courses with a lecturer can have classes scheduled.
+    const courseOptions = courses
+        .filter((course) => course.lecturer_id || course.lecturer_second_half_id)
+        .map((course) => ({ value: course.code, label: `${course.code} · ${course.name}` }));
+
+    const clearError = (name) => setErrors((current) => ({ ...current, [name]: "" }));
 
     function change(event) {
         setForm({ ...form, [event.target.name]: event.target.value });
-        setErrors((current) => ({ ...current, [event.target.name]: "" }));
+        clearError(event.target.name);
+    }
+
+    function validate() {
+        const found = {};
+        if (!form.course) found.course = "Course not selected.";
+        if (!form.date) found.date = "Date not entered.";
+        if (!form.start) found.start = "Start time not entered.";
+        if (!form.end) found.end = "End time not entered.";
+        else if (form.start && form.end <= form.start) found.end = "End time must be after the start time.";
+        if (!form.room.trim()) found.room = "Venue not entered.";
+        if (!editing && form.frequency !== "once" && !form.until) found.until = "Repeat end date not entered.";
+        return found;
     }
 
     async function submit(event) {
         event.preventDefault();
-        const nextErrors = {};
-        if (!form.course) nextErrors.course = "Course not selected.";
-        if (!form.date) nextErrors.date = "Date not entered.";
-        if (!form.start) nextErrors.start = "Start time not entered.";
-        if (!form.end) nextErrors.end = "End time not entered.";
-        else if (form.start && form.end <= form.start) nextErrors.end = "End time must be after the start time.";
-        if (!form.room.trim()) nextErrors.room = "Venue not entered.";
-        if (!editing && form.frequency !== "once" && !form.until) nextErrors.until = "Repeat end date not entered.";
-        setErrors(nextErrors);
-        if (Object.keys(nextErrors).length) return;
+        const found = validate();
+        setErrors(found);
+        if (Object.keys(found).length) return;
+
         const success = editing ? "Class updated." : ({ count }) => `Scheduled ${count} class(es).`;
         if (await save(editing ? "edit-class" : "class", { ...form, id: editing }, success)) {
             setForm(empty);
             setEditing(null);
         }
+    }
+
+    // Loads a session into the form for editing (the course cannot be changed).
+    function startEdit(session) {
+        setEditing(session.id);
+        setForm({ ...empty, course: session.course, date: session.date, start: session.start, end: session.end, room: session.room });
     }
 
     return (
@@ -52,6 +72,7 @@ export default function AdminClass({ courses, sessions, requests, busy, save }) 
                             <p>{request.reason}</p>
                             {request.note && <p>Review note: {request.note}</p>}
                         </div>
+                        {/* Only pending requests can still be approved or declined. */}
                         {request.status === "Pending" && (
                             <div className="admin-actions">
                                 <Field label="Review note">
@@ -77,7 +98,7 @@ export default function AdminClass({ courses, sessions, requests, busy, save }) 
                                  disabled={Boolean(editing)}
                                  onChange={(course) => {
                                      setForm((current) => ({ ...current, course }));
-                                     setErrors((current) => ({ ...current, course: "" }));
+                                     clearError("course");
                                  }} />
                     <Field label="Date" error={errors.date}>
                         <input type="date" name="date" aria-invalid={Boolean(errors.date)} value={form.date} onChange={change} />
@@ -91,14 +112,11 @@ export default function AdminClass({ courses, sessions, requests, busy, save }) 
                     <Field label="Venue" error={errors.room}>
                         <input name="room" aria-invalid={Boolean(errors.room)} value={form.room} onChange={change} maxLength={150} />
                     </Field>
+                    {/* Recurrence only applies when creating, not when editing a single class. */}
                     {!editing && (
                         <>
-                            <AdminSelect label="Repeat" options={[
-                                { value: "once", label: "Once" },
-                                { value: "weekly", label: "Weekly" },
-                                { value: "monthly", label: "Monthly (same calendar date)" },
-                            ]} value={form.frequency} onChange={(frequency) =>
-                                setForm({ ...form, frequency, until: "" })} />
+                            <AdminSelect label="Repeat" options={frequencyOptions} value={form.frequency}
+                                         onChange={(frequency) => setForm({ ...form, frequency, until: "" })} />
                             {form.frequency !== "once" && (
                                 <Field label="Repeat until" error={errors.until}>
                                     <input type="date" name="until" min={form.date} aria-invalid={Boolean(errors.until)} value={form.until} onChange={change} />
@@ -122,12 +140,10 @@ export default function AdminClass({ courses, sessions, requests, busy, save }) 
                         {sessions.map((session) => (
                             <tr key={session.id}>
                                 <td>{session.course}</td><td>{session.date}</td><td>{session.start} – {session.end}</td><td>{session.room}</td>
+                                {/* `editable` is false once the class or its attendance has started. */}
                                 <td>{session.cancelled ? "Cancelled" : session.editable ? (
                                     <>
-                                        <button type="button" className="secondary" disabled={busy} onClick={() => {
-                                            setEditing(session.id);
-                                            setForm({ ...empty, course: session.course, date: session.date, start: session.start, end: session.end, room: session.room });
-                                        }}>Edit</button>
+                                        <button type="button" className="secondary" disabled={busy} onClick={() => startEdit(session)}>Edit</button>
                                         <button type="button" className="secondary" disabled={busy} onClick={() => {
                                             if (window.confirm(`Cancel ${session.course} on ${session.date} at ${session.start}?`)) {
                                                 save("cancel-class", { id: session.id }, "Class cancelled.");

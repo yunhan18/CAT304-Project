@@ -28,14 +28,38 @@ export const STUDENT_FACULTIES = [
   "Medical Sciences",
 ];
 
+// Case-insensitive exact match against the faculty list.
+const findFaculty = (text) =>
+  STUDENT_FACULTIES.find((item) => item.toLowerCase() === text.trim().toLowerCase());
+
+// Friendly messages for Firebase Auth error codes.
+const RESET_REQUEST_ERRORS = {
+  "auth/invalid-email": "Please enter a valid email address.",
+  "auth/user-not-found": "No account was found with this email address.",
+  "auth/too-many-requests": "Too many reset requests. Please wait a moment and try again.",
+};
+const INVALID_LOGIN_CODES = [
+  "auth/invalid-credential",
+  "auth/user-not-found",
+  "auth/wrong-password",
+];
+const EXPIRED_RESET_CODES = ["auth/expired-action-code", "auth/invalid-action-code"];
+const MIN_PASSWORD_LENGTH = 10;
+const MAX_PASSWORD_LENGTH = 128;
+const PASSWORD_RULE_MESSAGE = "Use 10 to 128 characters for the password.";
+const NEW_PASSWORD_RULE_MESSAGE = "Use 10 to 128 characters for the new password.";
+
+// Searchable faculty dropdown. Only a listed faculty is ever passed to `onChange`;
+// partially typed text yields "" so the form cannot submit an unknown value.
 function FacultySelect({ value, onChange }) {
   const containerRef = useRef(null);
   const listRef = useRef(null);
   const [isOpen, setIsOpen] = useState(false);
   const [searchText, setSearchText] = useState(value || "");
-  const [isFiltering, setIsFiltering] = useState(false);
+  const [isFiltering, setIsFiltering] = useState(false); // false = show every faculty
   const [highlightedIndex, setHighlightedIndex] = useState(0);
 
+  // Keep the text box in sync with the selected value while the menu is closed.
   useEffect(() => {
     if (!isOpen) {
       setSearchText(value || "");
@@ -49,32 +73,47 @@ function FacultySelect({ value, onChange }) {
     )
     : STUDENT_FACULTIES;
 
+  // Discard unmatched text when focus moves outside the combobox.
   useEffect(() => {
     function handleOutsideClick(event) {
-      if (containerRef.current && !containerRef.current.contains(event.target)) {
-        setIsOpen(false);
-        const exactMatch = STUDENT_FACULTIES.find(
-          (item) => item.toLowerCase() === searchText.trim().toLowerCase()
-        );
-        if (exactMatch) {
-          onChange(exactMatch);
-          setSearchText(exactMatch);
-        } else {
-          setSearchText(value || "");
-        }
-        setIsFiltering(false);
+      if (!containerRef.current || containerRef.current.contains(event.target)) return;
+      setIsOpen(false);
+      const exactMatch = findFaculty(searchText);
+      if (exactMatch) {
+        onChange(exactMatch);
+        setSearchText(exactMatch);
+      } else {
+        setSearchText(value || "");
       }
+      setIsFiltering(false);
     }
 
     document.addEventListener("mousedown", handleOutsideClick);
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, [searchText, value, onChange]);
 
+  // Keep the highlighted option visible during keyboard navigation.
   useEffect(() => {
     if (!isOpen || !listRef.current) return;
     const activeEl = listRef.current.querySelector("[data-highlighted='true']");
     activeEl?.scrollIntoView({ block: "nearest" });
   }, [highlightedIndex, isOpen]);
+
+  // Opens the full list with the current selection highlighted.
+  function openMenu() {
+    setIsOpen(true);
+    setSearchText(value || "");
+    setIsFiltering(false);
+    const selectedIdx = STUDENT_FACULTIES.indexOf(value);
+    setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
+  }
+
+  // Closes the menu and reverts any unsaved typing.
+  function closeMenu() {
+    setIsOpen(false);
+    setSearchText(value || "");
+    setIsFiltering(false);
+  }
 
   function selectOption(option) {
     onChange(option);
@@ -89,39 +128,25 @@ function FacultySelect({ value, onChange }) {
     setIsFiltering(true);
     setIsOpen(true);
     setHighlightedIndex(0);
-    if (!next.trim()) {
-      onChange("");
-    } else {
-      const exactMatch = STUDENT_FACULTIES.find(
-        (item) => item.toLowerCase() === next.trim().toLowerCase()
-      );
-      onChange(exactMatch || "");
-    }
+    onChange(findFaculty(next) || "");
   }
 
   function handleKeyDown(e) {
     if (!isOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
-      setIsOpen(true);
-      const selectedIdx = STUDENT_FACULTIES.indexOf(value);
-      setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
+      openMenu();
       return;
     }
 
     if (!isOpen) return;
 
+    const count = filteredOptions.length;
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setHighlightedIndex((prev) =>
-        filteredOptions.length ? (prev + 1) % filteredOptions.length : 0
-      );
+      setHighlightedIndex((prev) => (count ? (prev + 1) % count : 0));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setHighlightedIndex((prev) =>
-        filteredOptions.length
-          ? (prev - 1 + filteredOptions.length) % filteredOptions.length
-          : 0
-      );
+      setHighlightedIndex((prev) => (count ? (prev - 1 + count) % count : 0));
     } else if (e.key === "Enter") {
       if (filteredOptions[highlightedIndex]) {
         e.preventDefault();
@@ -129,9 +154,7 @@ function FacultySelect({ value, onChange }) {
       }
     } else if (e.key === "Escape") {
       e.preventDefault();
-      setIsOpen(false);
-      setSearchText(value || "");
-      setIsFiltering(false);
+      closeMenu();
     }
   }
 
@@ -147,13 +170,7 @@ function FacultySelect({ value, onChange }) {
           aria-label="Faculty / School"
           placeholder="Search or select school..."
           value={isOpen ? searchText : value}
-          onFocus={() => {
-            setIsOpen(true);
-            setSearchText(value || "");
-            setIsFiltering(false);
-            const selectedIdx = STUDENT_FACULTIES.indexOf(value);
-            setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
-          }}
+          onFocus={openMenu}
           onChange={handleInputChange}
           onKeyDown={handleKeyDown}
           autoComplete="off"
@@ -166,7 +183,7 @@ function FacultySelect({ value, onChange }) {
             aria-label="Clear selection"
             tabIndex={-1}
             onMouseDown={(e) => {
-              e.preventDefault();
+              e.preventDefault(); // keep focus in the input
               onChange("");
               setSearchText("");
               setIsFiltering(true);
@@ -184,17 +201,8 @@ function FacultySelect({ value, onChange }) {
           tabIndex={-1}
           onMouseDown={(e) => {
             e.preventDefault();
-            if (isOpen) {
-              setIsOpen(false);
-              setSearchText(value || "");
-              setIsFiltering(false);
-            } else {
-              setIsOpen(true);
-              setSearchText(value || "");
-              setIsFiltering(false);
-              const selectedIdx = STUDENT_FACULTIES.indexOf(value);
-              setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
-            }
+            if (isOpen) closeMenu();
+            else openMenu();
           }}
         >
           <ChevronDown size={16} />
@@ -240,6 +248,7 @@ function FacultySelect({ value, onChange }) {
   );
 }
 
+// Login, sign-up, "forgot password" and "reset password" screens in one component.
 export default function AuthPage({
   onLogin,
   onRegister,
@@ -273,13 +282,14 @@ export default function AuthPage({
   const [submitting, setSubmitting] = useState(false);
   const signupDomain = form.role === "lecturer" ? "usm.my" : "student.usm.my";
 
+  // When opened from a reset email link, check the code before showing the new-password form.
   useEffect(() => {
     if (!initialResetCode || !onVerifyResetCode) {
       setVerifyingCode(false);
       return;
     }
 
-    let cancelled = false;
+    let cancelled = false; // ignore results if the code changes or the page unmounts
     setVerifyingCode(true);
     setError("");
     setMessage("");
@@ -313,6 +323,7 @@ export default function AuthPage({
     const { name, value } = e.target;
     setForm((prev) => {
       const next = { ...prev, [name]: value };
+      // Students must pick a listed faculty, so drop any other department when switching role.
       if (
         name === "role" &&
         value === "student" &&
@@ -336,107 +347,96 @@ export default function AuthPage({
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    const email = form.email.trim().toLowerCase();
-
-    if (mode === "forgot") {
-      if (!email) {
-        setError("Please enter your university email address.");
-        return;
-      }
-
-      setSubmitting(true);
-      setError("");
-      setMessage("");
-
-      try {
-        await onResetPassword(email);
-        setMessage(
-          `Password reset link sent to ${email}. Please check your email inbox (and spam folder) to set a new password.`
-        );
-      } catch (resetError) {
-        if (resetError.code === "auth/invalid-email") {
-          setError("Please enter a valid email address.");
-        } else if (resetError.code === "auth/user-not-found") {
-          setError("No account was found with this email address.");
-        } else if (resetError.code === "auth/too-many-requests") {
-          setError("Too many reset requests. Please wait a moment and try again.");
-        } else {
-          setError(resetError.message || "Unable to send password reset email.");
-        }
-      } finally {
-        setSubmitting(false);
-      }
+  // Sends the password-reset email.
+  const handleForgot = async (email) => {
+    if (!email) {
+      setError("Please enter your university email address.");
       return;
     }
 
-    if (mode === "reset") {
-      if (form.newPassword.length < 6) {
-        setError("New password must be at least 6 characters.");
-        return;
-      }
-      if (form.newPassword !== form.confirmNewPassword) {
-        setError("New passwords do not match.");
-        return;
-      }
+    setSubmitting(true);
+    setError("");
+    setMessage("");
 
-      setSubmitting(true);
-      setError("");
-      setMessage("");
+    try {
+      await onResetPassword(email);
+      setMessage(
+        `Password reset link sent to ${email}. Please check your email inbox (and spam folder) to set a new password.`
+      );
+    } catch (resetError) {
+      setError(
+        RESET_REQUEST_ERRORS[resetError.code] ||
+        resetError.message ||
+        "Unable to send password reset email."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
-      try {
-        await onConfirmResetPassword(initialResetCode, form.newPassword);
-        onClearResetCode?.();
-        setForm((prev) => ({
-          ...prev,
-          email: resetEmailForCode || prev.email,
-          password: "",
-          newPassword: "",
-          confirmNewPassword: "",
-        }));
-        setMode("login");
-        setMessage("Your password has been updated. Please sign in with your new password.");
-      } catch (confirmError) {
-        if (
-          confirmError.code === "auth/expired-action-code" ||
-          confirmError.code === "auth/invalid-action-code"
-        ) {
-          setError(
-            "This password reset link has expired or was already used. Request a new link below."
-          );
-          setMode("forgot");
-          onClearResetCode?.();
-        } else if (confirmError.code === "auth/weak-password") {
-          setError("Password must be at least 6 characters.");
-        } else {
-          setError(confirmError.message || "Unable to update password.");
-        }
-      } finally {
-        setSubmitting(false);
-      }
+  // Sets the new password using the emailed reset code, then returns to the login screen.
+  const handleReset = async () => {
+    if (
+      form.newPassword.length < MIN_PASSWORD_LENGTH ||
+      form.newPassword.length > MAX_PASSWORD_LENGTH
+    ) {
+      setError(NEW_PASSWORD_RULE_MESSAGE);
+      return;
+    }
+    if (form.newPassword !== form.confirmNewPassword) {
+      setError("New passwords do not match.");
       return;
     }
 
-    if (mode === "login") {
-      setSubmitting(true);
-      try {
-        await onLogin({ email, password: form.password });
-      } catch (loginError) {
+    setSubmitting(true);
+    setError("");
+    setMessage("");
+
+    try {
+      await onConfirmResetPassword(initialResetCode, form.newPassword);
+      onClearResetCode?.();
+      setForm((prev) => ({
+        ...prev,
+        email: resetEmailForCode || prev.email,
+        password: "",
+        newPassword: "",
+        confirmNewPassword: "",
+      }));
+      setMode("login");
+      setMessage("Your password has been updated. Please sign in with your new password.");
+    } catch (confirmError) {
+      if (EXPIRED_RESET_CODES.includes(confirmError.code)) {
         setError(
-          loginError.code === "auth/invalid-credential" ||
-            loginError.code === "auth/user-not-found" ||
-            loginError.code === "auth/wrong-password"
-            ? "Invalid email or password."
-            : loginError.message
+          "This password reset link has expired or was already used. Request a new link below."
         );
-      } finally {
-        setSubmitting(false);
+        setMode("forgot");
+        onClearResetCode?.();
+      } else if (confirmError.code === "auth/weak-password") {
+        setError(NEW_PASSWORD_RULE_MESSAGE);
+      } else {
+        setError(confirmError.message || "Unable to update password.");
       }
-      return;
+    } finally {
+      setSubmitting(false);
     }
+  };
 
-    // Sign-up validation
+  const handleLogin = async (email) => {
+    setSubmitting(true);
+    try {
+      await onLogin({ email, password: form.password });
+    } catch (loginError) {
+      setError(
+        INVALID_LOGIN_CODES.includes(loginError.code)
+          ? "Invalid email or password."
+          : loginError.message
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSignup = async (email) => {
     if (!form.name.trim() || !email || !form.idNumber.trim()) {
       setError("Please fill in all required fields.");
       return;
@@ -448,13 +448,17 @@ export default function AuthPage({
       setError("Please select your Faculty / School from the dropdown list.");
       return;
     }
+    // Students must use @student.usm.my and lecturers @usm.my.
     const emailParts = email.split("@");
     if (emailParts.length !== 2 || !emailParts[0] || emailParts[1] !== signupDomain) {
       setError(`Use your @${signupDomain} email address to sign up.`);
       return;
     }
-    if (form.password.length < 6) {
-      setError("Password must be at least 6 characters.");
+    if (
+      form.password.length < MIN_PASSWORD_LENGTH ||
+      form.password.length > MAX_PASSWORD_LENGTH
+    ) {
+      setError(PASSWORD_RULE_MESSAGE);
       return;
     }
     if (form.password !== form.confirmPassword) {
@@ -483,6 +487,17 @@ export default function AuthPage({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  // One form serves every mode; dispatch to the matching handler.
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const email = form.email.trim().toLowerCase();
+
+    if (mode === "forgot") return handleForgot(email);
+    if (mode === "reset") return handleReset();
+    if (mode === "login") return handleLogin(email);
+    return handleSignup(email);
   };
 
   const subtitle =
@@ -546,6 +561,7 @@ export default function AuthPage({
           </div>
         )}
 
+        {/* authError (from the parent) is hidden on the password-recovery screens. */}
         {(error || (mode !== "forgot" && mode !== "reset" && authError)) && (
           <div className="ua-alert ua-alert-error">
             {error || authError}
@@ -639,7 +655,8 @@ export default function AuthPage({
                 <input
                   type="password"
                   name="password"
-                  placeholder="••••••••"
+                  placeholder={mode === "signup" ? "10–128 characters" : "••••••••"}
+                  maxLength={mode === "signup" ? MAX_PASSWORD_LENGTH : undefined}
                   value={form.password}
                   onChange={handleChange}
                   required
@@ -654,6 +671,7 @@ export default function AuthPage({
                   type="password"
                   name="confirmPassword"
                   placeholder="••••••••"
+                  maxLength={MAX_PASSWORD_LENGTH}
                   value={form.confirmPassword}
                   onChange={handleChange}
                   required
@@ -668,7 +686,8 @@ export default function AuthPage({
                   <input
                     type="password"
                     name="newPassword"
-                    placeholder="At least 6 characters"
+                    placeholder="10–128 characters"
+                    maxLength={MAX_PASSWORD_LENGTH}
                     value={form.newPassword}
                     onChange={handleChange}
                     required
@@ -681,6 +700,7 @@ export default function AuthPage({
                     type="password"
                     name="confirmNewPassword"
                     placeholder="Re-enter new password"
+                    maxLength={MAX_PASSWORD_LENGTH}
                     value={form.confirmNewPassword}
                     onChange={handleChange}
                     required

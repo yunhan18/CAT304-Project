@@ -9,6 +9,7 @@ export default function AdminEnrollment({ accounts, courses, busy, save, showErr
     const [file, setFile] = useState(null);
     const [errors, setErrors] = useState({});
     const course = courses.find((item) => item.code === code);
+    // Active students not yet on the selected course's roster.
     const available = accounts.filter((account) =>
         account.role === "student" && account.status === "Active" &&
         !course?.students.some((member) => member.student === account.id)
@@ -19,13 +20,33 @@ export default function AdminEnrollment({ accounts, courses, busy, save, showErr
         label: `${account.name} (${account.idNumber})`,
     }));
 
+    const clearError = (name) => setErrors((current) => ({ ...current, [name]: "" }));
+
+    async function enrollStudent(event) {
+        event.preventDefault();
+        const found = {};
+        if (!code) found.course = "Course not selected.";
+        if (!student) found.student = "Student not selected.";
+        setErrors(found);
+        if (Object.keys(found).length) return;
+        if (await save("enrollment", { course: code, students: [student] }, "Student enrolled.")) setStudent("");
+    }
+
+    // Validates the whole CSV on the client first, then submits one request per course.
     async function importCSV(event) {
         event.preventDefault();
+        if (!file) {
+            setErrors({ file: "CSV file not selected." });
+            return;
+        }
+        setErrors({});
         try {
             const { records, skippedRows } = parseEnrollmentCSV(await file.text());
             if (!records.length || skippedRows.length) {
                 throw new Error("Check the CSV. Every row needs a matric number and at least one course code.");
             }
+
+            // Group student ids by course code: Map<courseCode, Set<studentId>>.
             const batches = new Map();
             for (const { matric, courses: codes } of records) {
                 const matches = accounts.filter((account) => account.role === "student" &&
@@ -38,6 +59,7 @@ export default function AdminEnrollment({ accounts, courses, busy, save, showErr
                     batches.set(courseCode, ids);
                 }
             }
+            // The API accepts at most 100 students per request.
             if ([...batches.values()].some((ids) => ids.size > 100)) {
                 throw new Error("Import up to 100 students per course at a time.");
             }
@@ -53,15 +75,7 @@ export default function AdminEnrollment({ accounts, courses, busy, save, showErr
         <>
             <section className="panel">
                 <h2>Course enrollment</h2>
-                <form className="admin-fields" noValidate onSubmit={async (event) => {
-                    event.preventDefault();
-                    const nextErrors = {};
-                    if (!code) nextErrors.course = "Course not selected.";
-                    if (!student) nextErrors.student = "Student not selected.";
-                    setErrors(nextErrors);
-                    if (Object.keys(nextErrors).length) return;
-                    if (await save("enrollment", { course: code, students: [student] }, "Student enrolled.")) setStudent("");
-                }}>
+                <form className="admin-fields" noValidate onSubmit={enrollStudent}>
                     <AdminSelect label="Course" options={courseOptions} value={code} error={errors.course}
                                  placeholder="Type to find a course..."
                                  onChange={(nextCode) => {
@@ -74,7 +88,7 @@ export default function AdminEnrollment({ accounts, courses, busy, save, showErr
                                  disabled={!course}
                                  onChange={(nextStudent) => {
                                      setStudent(nextStudent);
-                                     setErrors((current) => ({ ...current, student: "" }));
+                                     clearError("student");
                                  }} />
                     <button disabled={busy}>Enroll</button>
                 </form>
@@ -102,20 +116,12 @@ export default function AdminEnrollment({ accounts, courses, busy, save, showErr
                     [["Matric", "Course 1", "Course 2"]],
                 )}>Download CSV template</button>
                 <p>Enter an existing matric number and at least one existing course code on each row.</p>
-                <form className="admin-fields" noValidate onSubmit={(event) => {
-                    if (!file) {
-                        event.preventDefault();
-                        setErrors({ file: "CSV file not selected." });
-                        return;
-                    }
-                    setErrors({});
-                    importCSV(event);
-                }}>
+                <form className="admin-fields" noValidate onSubmit={importCSV}>
                     <Field label="CSV file" error={errors.file}>
                         <input type="file" accept=".csv,text/csv" aria-invalid={Boolean(errors.file)}
                                onChange={(event) => {
                                    setFile(event.target.files?.[0] ?? null);
-                                   setErrors((current) => ({ ...current, file: "" }));
+                                   clearError("file");
                                }} />
                     </Field>
                     <button disabled={busy}>Import enrollments</button>
