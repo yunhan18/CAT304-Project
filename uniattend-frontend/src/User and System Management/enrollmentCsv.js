@@ -1,47 +1,26 @@
+// Quotes a cell for CSV output and neutralises spreadsheet formulas (CSV injection).
+function csvCell(value) {
+    let text = String(value ?? "");
+    if (/^[=+\-@\t\r\n]/.test(text)) text = "'" + text;
+    return `"${text.replace(/"/g, '""')}"`;
+}
+
+// Downloads `rows` (array of arrays) as a UTF-8 CSV file; the BOM keeps Excel happy.
 export function downloadCSV(filename, rows) {
-    const csv = rows.map(row =>
-        row.map(value => {
-            let text = String(value ?? "");
-
-            // Prevent spreadsheet formula injection.
-            if (/^[=+\-@\t\r\n]/.test(text)) {
-                text = "'" + text;
-            }
-
-            return `"${text.replace(/"/g, '""')}"`;
-        }).join(",")
-    ).join("\r\n");
-
-    const blob = new Blob(
-        ["\uFEFF", csv],
-        {
-            type: "text/csv;charset=utf-8;"
-        }
-    );
-
-    const url = URL.createObjectURL(blob);
+    const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" }));
 
     const link = document.createElement("a");
-
     link.href = url;
     link.download = filename;
-
     document.body.appendChild(link);
-
     link.click();
     link.remove();
 
-    setTimeout(
-        () => URL.revokeObjectURL(url),
-        1000
-    );
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-
-// ========================================
-// ENROLLMENT CSV PARSER
-// ========================================
-
+// Splits one CSV line into trimmed cells, honouring "quoted, values" and "" escapes.
 function parseCSVLine(line) {
     const cells = [];
     let current = "";
@@ -69,6 +48,7 @@ function parseCSVLine(line) {
     return cells;
 }
 
+// Normalised first-cell values that identify a header row.
 const HEADER_MATRIC_LABELS = new Set([
     "matric",
     "matricno",
@@ -76,36 +56,40 @@ const HEADER_MATRIC_LABELS = new Set([
     "studentid",
     "studentmatric",
     "id",
-    "idnumber"
+    "idnumber",
 ]);
 
+// Parses "matric, course1, course2..." rows into [{ matric, courses }], merging duplicate
+// matric numbers. `skippedRows` lists 1-based file line numbers missing a matric or course.
 export function parseEnrollmentCSV(text) {
-    const cleaned = String(text ?? "").replace(/^\uFEFF/, "");
-    const lines = cleaned
-        .split(/\r?\n/)
-        .map(line => line.trim())
-        .filter(Boolean);
+    const rawLines = String(text ?? "")
+        .replace(/^\uFEFF/, "")
+        .split(/\r?\n/);
 
     const byMatric = new Map();
     const skippedRows = [];
+    let firstContentRow = true;
 
-    lines.forEach((line, index) => {
+    rawLines.forEach((rawLine, index) => {
+        const line = rawLine.trim();
+        if (!line) return;
+
+        const isFirst = firstContentRow;
+        firstContentRow = false;
+
         const cells = parseCSVLine(line);
         if (!cells.length) return;
 
-        const firstNormalized = cells[0]
-            .toLowerCase()
-            .replace(/[\s_-]/g, "");
-
-        if (index === 0 && HEADER_MATRIC_LABELS.has(firstNormalized)) {
-            return;
-        }
+        // Skip an optional header row.
+        const firstCell = cells[0].toLowerCase().replace(/[\s_-]/g, "");
+        if (isFirst && HEADER_MATRIC_LABELS.has(firstCell)) return;
 
         const matric = cells[0].trim().toUpperCase();
+        // Course codes may be in separate cells or separated by "," / ";" inside one cell.
         const courses = cells
             .slice(1)
-            .flatMap(cell => cell.split(/[,;]/))
-            .map(code => code.trim().toUpperCase())
+            .flatMap((cell) => cell.split(/[,;]/))
+            .map((code) => code.trim().toUpperCase())
             .filter(Boolean);
 
         if (!matric || !courses.length) {
@@ -113,18 +97,10 @@ export function parseEnrollmentCSV(text) {
             return;
         }
 
-        const existing = byMatric.get(matric) ?? [];
-        const merged = [...new Set([...existing, ...courses])];
-        byMatric.set(matric, merged);
+        byMatric.set(matric, [...new Set([...(byMatric.get(matric) ?? []), ...courses])]);
     });
 
-    const records = [...byMatric.entries()].map(([matric, courses]) => ({
-        matric,
-        courses
-    }));
-
-    return {
-        records,
-        skippedRows
-    };
+    const records = [...byMatric].map(([matric, courses]) => ({ matric, courses }));
+    const courseCodes = [...new Set(records.flatMap((record) => record.courses))];
+    return { records, courseCodes, skippedRows };
 }

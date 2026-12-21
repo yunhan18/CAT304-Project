@@ -21,20 +21,23 @@ export default function AdminPage({ user, theme, clock, appearance, busy, onLogo
     const [page, setPage] = useState("Overview");
     const [management, setManagement] = useState(null);
     const [saving, setSaving] = useState(false);
-    const [request, setRequest] = useState(0);
+    const [request, setRequest] = useState(0); // bumped to re-fetch the current page
     const [summary, setSummary] = useState(null);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(true);
     const [toast, setToast] = useState(null);
     const [toastLeaving, setToastLeaving] = useState(false);
+    const overview = page === "Overview";
 
+    // Load the overview counts or the management data for the current page.
+    // `active` drops responses that arrive after the page changed or the component unmounted.
     useEffect(() => {
         let active = true;
+        const isOverview = page === "Overview";
 
-        const overview = page === "Overview";
-        api(overview ? "admin/overview" : "admin/manage").then((data) => {
+        api(isOverview ? "admin/overview" : "admin/manage").then((data) => {
             if (!active) return;
-            if (overview) setSummary(data);
+            if (isOverview) setSummary(data);
             else setManagement(data);
         }).catch((failure) => {
             if (active) setError(failure.message);
@@ -62,21 +65,13 @@ export default function AdminPage({ user, theme, clock, appearance, busy, onLogo
         setRequest((value) => value + 1);
     }
 
+    // Shared save handler passed to the child pages. Returns true on success so forms can reset.
+    // `success` is a toast message, or a function that builds one from the API result.
     async function save(action, data, success) {
         setSaving(true);
         setError("");
-        let changed = 0;
         try {
-            let result;
-            if (action === "enrollment-import") {
-                for (const batch of data.batches) {
-                    await api("admin/enrollment", batch);
-                    changed++;
-                }
-                result = { count: changed };
-            } else {
-                result = await api("admin/" + action, data);
-            }
+            const result = await api("admin/" + action, data);
             setToast({
                 id: `${Date.now()}-${Math.random()}`,
                 text: typeof success === "function" ? success(result) : success,
@@ -85,13 +80,7 @@ export default function AdminPage({ user, theme, clock, appearance, busy, onLogo
             refresh();
             return true;
         } catch (failure) {
-            if (changed) {
-                setRequest((value) => value + 1);
-                setError(`Saved ${changed} course batch(es) before stopping. ${failure.message}`);
-            } else {
-                setError(failure.message);
-            }
-
+            setError(failure.message);
             return false;
         } finally {
             setSaving(false);
@@ -131,16 +120,16 @@ export default function AdminPage({ user, theme, clock, appearance, busy, onLogo
                 </nav>
                 {error && <p role="alert" className="notice">{error}</p>}
                 {toast && <div key={toast.id} role="status" className={`admin-toast${toastLeaving ? " is-leaving" : ""}`}>{toast.text}</div>}
-                {page !== "Overview" && loading && <p role="status">Loading…</p>}
-                {page !== "Overview" && !loading && management && (
+                {!overview && loading && <p role="status">Loading…</p>}
+                {!overview && !loading && management && (
                     <>
                         {page === "Accounts" && <AdminMain accounts={management.accounts} userId={user.id} busy={saving} save={save} />}
                         {page === "Courses" && <AdminCourse {...management} busy={saving} save={save} />}
                         {page === "Classes" && <AdminClass {...management} busy={saving} save={save} />}
-                        {page === "Enrollments" && <AdminEnrollment {...management} busy={saving} save={save} showError={setError} />}
+                        {page === "Enrollments" && <AdminEnrollment {...management} busy={saving} save={save} />}
                     </>
                 )}
-                {page === "Overview" && <>
+                {overview && <>
                     <section className="overview-welcome">
                         <div className="overview-welcome-content">
                             <h2>Welcome, {user.name}</h2>

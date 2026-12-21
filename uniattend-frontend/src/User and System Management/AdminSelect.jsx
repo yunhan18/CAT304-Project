@@ -2,6 +2,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
 import { Field } from "./FormElements";
 
+// Case-insensitive exact label match.
+const findByLabel = (options, text) =>
+    options.find((option) => option.label.toLowerCase() === text.trim().toLowerCase());
+
+// Searchable single-select. `value` is the selected option's value; `onChange` receives an
+// option value, or "" when the selection is cleared or the typed text matches no option.
 export default function AdminSelect({
     label,
     options,
@@ -17,9 +23,10 @@ export default function AdminSelect({
     const selected = options.find((option) => option.value === value);
     const [isOpen, setIsOpen] = useState(false);
     const [searchText, setSearchText] = useState(selected?.label ?? "");
-    const [isFiltering, setIsFiltering] = useState(false);
+    const [isFiltering, setIsFiltering] = useState(false); // false = show every option
     const [highlightedIndex, setHighlightedIndex] = useState(0);
 
+    // Keep the text box in sync with the selected option while the menu is closed.
     useEffect(() => {
         if (!isOpen) {
             setSearchText(selected?.label ?? "");
@@ -31,15 +38,17 @@ export default function AdminSelect({
         ? options.filter((option) => option.label.toLowerCase().includes(searchText.trim().toLowerCase()))
         : options;
 
-    // Discard unmatched text when focus moves outside the combobox.
+    // Commit an exact match / discard unmatched text when focus moves outside an open combobox.
     useEffect(() => {
         function handleOutsideClick(event) {
             if (containerRef.current?.contains(event.target)) return;
-            const exactMatch = options.find((option) =>
-                option.label.toLowerCase() === searchText.trim().toLowerCase()
-            );
+            // A closed combobox has nothing to commit. Calling onChange here would re-fire the
+            // parent's handler on every click elsewhere on the page, which e.g. wiped the student
+            // chosen in a sibling dropdown whenever the course dropdown re-committed its value.
+            if (!isOpen) return;
+            const exactMatch = findByLabel(options, searchText);
             if (exactMatch) {
-                onChange(exactMatch.value);
+                if (exactMatch.value !== value) onChange(exactMatch.value);
                 setSearchText(exactMatch.label);
             } else {
                 setSearchText(selected?.label ?? "");
@@ -50,13 +59,30 @@ export default function AdminSelect({
 
         document.addEventListener("mousedown", handleOutsideClick);
         return () => document.removeEventListener("mousedown", handleOutsideClick);
-    }, [onChange, options, searchText, selected?.label]);
+    }, [isOpen, onChange, options, searchText, selected?.label, value]);
 
+    // Keep the highlighted option visible during keyboard navigation.
     useEffect(() => {
         if (!isOpen || !listRef.current) return;
         const activeOption = listRef.current.querySelector("[data-highlighted='true']");
         activeOption?.scrollIntoView({ block: "nearest" });
     }, [highlightedIndex, isOpen]);
+
+    // Opens the full list with the current selection highlighted.
+    function openMenu() {
+        setIsOpen(true);
+        setSearchText(selected?.label ?? "");
+        setIsFiltering(false);
+        const selectedIndex = options.findIndex((option) => option.value === value);
+        setHighlightedIndex(selectedIndex >= 0 ? selectedIndex : 0);
+    }
+
+    // Closes the menu and reverts any unsaved typing.
+    function closeMenu() {
+        setIsOpen(false);
+        setSearchText(selected?.label ?? "");
+        setIsFiltering(false);
+    }
 
     function selectOption(option) {
         onChange(option.value);
@@ -67,47 +93,35 @@ export default function AdminSelect({
 
     function handleInputChange(event) {
         const next = event.target.value;
-        const exactMatch = options.find((option) =>
-            option.label.toLowerCase() === next.trim().toLowerCase()
-        );
         setSearchText(next);
         setIsFiltering(true);
         setIsOpen(true);
         setHighlightedIndex(0);
         // Only a listed label may update the selected ID; partial text just filters options.
-        onChange(exactMatch?.value ?? "");
+        onChange(findByLabel(options, next)?.value ?? "");
     }
 
     function handleKeyDown(event) {
         if (!isOpen && ["ArrowDown", "ArrowUp"].includes(event.key)) {
             event.preventDefault();
-            setIsOpen(true);
-            const selectedIndex = filteredOptions.findIndex((option) => option.value === value);
-            setHighlightedIndex(selectedIndex >= 0 ? selectedIndex : 0);
+            openMenu();
             return;
         }
-
         if (!isOpen) return;
+
+        const count = filteredOptions.length;
         if (event.key === "ArrowDown") {
             event.preventDefault();
-            setHighlightedIndex((previous) =>
-                filteredOptions.length ? (previous + 1) % filteredOptions.length : 0
-            );
+            setHighlightedIndex((previous) => (count ? (previous + 1) % count : 0));
         } else if (event.key === "ArrowUp") {
             event.preventDefault();
-            setHighlightedIndex((previous) =>
-                filteredOptions.length
-                    ? (previous - 1 + filteredOptions.length) % filteredOptions.length
-                    : 0
-            );
+            setHighlightedIndex((previous) => (count ? (previous - 1 + count) % count : 0));
         } else if (event.key === "Enter" && filteredOptions[highlightedIndex]) {
             event.preventDefault();
             selectOption(filteredOptions[highlightedIndex]);
         } else if (event.key === "Escape") {
             event.preventDefault();
-            setIsOpen(false);
-            setSearchText(selected?.label ?? "");
-            setIsFiltering(false);
+            closeMenu();
         }
     }
 
@@ -128,13 +142,7 @@ export default function AdminSelect({
                                 : undefined
                         }
                         value={isOpen ? searchText : selected?.label ?? ""}
-                        onFocus={() => {
-                            setIsOpen(true);
-                            setSearchText(selected?.label ?? "");
-                            setIsFiltering(false);
-                            const selectedIndex = options.findIndex((option) => option.value === value);
-                            setHighlightedIndex(selectedIndex >= 0 ? selectedIndex : 0);
-                        }}
+                        onFocus={openMenu}
                         onChange={handleInputChange}
                         onKeyDown={handleKeyDown}
                         placeholder={placeholder}
@@ -150,7 +158,7 @@ export default function AdminSelect({
                             disabled={disabled}
                             tabIndex={-1}
                             onMouseDown={(event) => {
-                                event.preventDefault();
+                                event.preventDefault(); // keep focus in the input
                                 onChange("");
                                 setSearchText("");
                                 setIsFiltering(true);
@@ -171,17 +179,8 @@ export default function AdminSelect({
                         onMouseDown={(event) => {
                             event.preventDefault();
                             containerRef.current?.querySelector("input")?.focus();
-                            if (isOpen) {
-                                setIsOpen(false);
-                                setSearchText(selected?.label ?? "");
-                                setIsFiltering(false);
-                            } else {
-                                setIsOpen(true);
-                                setSearchText(selected?.label ?? "");
-                                setIsFiltering(false);
-                                const selectedIndex = options.findIndex((option) => option.value === value);
-                                setHighlightedIndex(selectedIndex >= 0 ? selectedIndex : 0);
-                            }
+                            if (isOpen) closeMenu();
+                            else openMenu();
                         }}
                     >
                         <ChevronDown size={16} />
