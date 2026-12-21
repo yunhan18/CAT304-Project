@@ -18,6 +18,8 @@ import {
     verifyFace
 } from "./faceService.js";
 
+import { faceRateLimiter } from "./faceRateLimiter.js";
+
 
 // Initialize router and repository
 export const faceRoutes = Router();
@@ -54,6 +56,22 @@ function requireStudent(req, res, next) {
     next();
 }
 
+// Restrict facial recognition test endpoints
+// to explicitly enabled development environments
+function requireDevelopmentFaceTesting(req, res, next) {
+
+    requireValue(
+        process.env.NODE_ENV === "development" &&
+        process.env.FACE_DEVELOPMENT_TEST_MODE === "true",
+
+        "Facial recognition development testing is disabled.",
+
+        403
+    );
+
+    next();
+}
+
 
 // Endpoint 1: Check facial registration status
 faceRoutes.get(
@@ -77,6 +95,8 @@ faceRoutes.post(
 
     requireStudent,
 
+    requireDevelopmentFaceTesting,
+
     (req, res, next) => {
 
         // Allow registration testing only when enabled
@@ -90,6 +110,19 @@ faceRoutes.post(
 
         const writeTest = req.query.mode === "write-test";
 
+        // Restrict all registration testing
+        // to the authorized test account
+        const allowedUid =
+            process.env.FACE_REGISTRATION_TEST_UID;
+
+        requireValue(
+            allowedUid && req.uid === allowedUid,
+            writeTest
+                ? "This account is not authorized for storage testing."
+                : "This account is not authorized for extraction testing.",
+            403
+        );
+
 
         // Restrict database write testing
         if (writeTest) {
@@ -101,15 +134,6 @@ faceRoutes.post(
                 403
             );
 
-            const allowedUid =
-                process.env.FACE_REGISTRATION_TEST_UID;
-
-            requireValue(
-                allowedUid &&
-                    req.uid === allowedUid,
-                "This account is not authorized for storage testing.",
-                403
-            );
         }
 
 
@@ -135,6 +159,8 @@ faceRoutes.post(
 
         next();
     },
+
+    faceRateLimiter,
 
     imageParser,
 
@@ -296,6 +322,8 @@ faceRoutes.post(
 
     requireStudent,
 
+    requireDevelopmentFaceTesting,
+
     (req, res, next) => {
 
         // Allow verification only during controlled testing
@@ -332,6 +360,8 @@ faceRoutes.post(
 
         next();
     },
+
+    faceRateLimiter,
 
     imageParser,
 
@@ -438,6 +468,8 @@ faceRoutes.post(
     "/api/face/delete",
 
     requireStudent,
+
+    requireDevelopmentFaceTesting,
 
     async (req, res) => {
 
