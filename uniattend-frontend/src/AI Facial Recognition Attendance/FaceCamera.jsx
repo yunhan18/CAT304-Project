@@ -10,7 +10,8 @@ import { detectHeadMovement } from "./HeadMovementDetection.js";
 import {
     testFaceExtraction,
     testFaceStorage,
-    testFaceVerification
+    testFaceVerification,
+    requestFaceChallenge
 } from "../User and System Management/api.js";
 
 import "./FaceRecognition.css";
@@ -36,6 +37,11 @@ export default function FaceCamera({
     const [submitting, setSubmitting] = useState(false);
     const [extractionResult, setExtractionResult] = useState(null);
     const [storageConsentGiven, setStorageConsentGiven] = useState(false);
+    const [challengeLoading, setChallengeLoading] =
+        useState(false);
+
+    const [challengeError, setChallengeError] =
+        useState("");
 
     const isVerification = mode === "verification";
 
@@ -52,6 +58,10 @@ export default function FaceCamera({
 
     const livenessDetectorRef = useRef(null);
 
+    const serverChallengeRef = useRef(null);
+
+    const requestChallengeRef = useRef(null);
+
     // Initialize webcam and MediaPipe
     useEffect(() => {
 
@@ -62,9 +72,99 @@ export default function FaceCamera({
         let cancelled = false;
         let lastVideoTime = -1;
         let lastDetectionTime = -Infinity;
-        const livenessDetector = createLivenessDetector();
-        livenessDetectorRef.current = livenessDetector;
+        let requestingChallenge = false;
 
+        // Request a new liveness challenge from the backend
+        async function loadServerChallenge() {
+
+            if (cancelled || requestingChallenge) {
+                return;
+            }
+
+            requestingChallenge = true;
+
+            // Clear the previous challenge and captured image
+            livenessDetectorRef.current = null;
+
+            serverChallengeRef.current = null;
+
+            latestFrameRef.current = null;
+
+            setCapturedImage(null);
+
+            setExtractionResult(null);
+
+            setStorageConsentGiven(false);
+
+            setLivenessStatus(null);
+
+            setChallengeError("");
+
+            setChallengeLoading(true);
+
+
+            try {
+
+                const requestStartedAt = performance.now();
+
+                const challenge = await requestFaceChallenge(mode);
+
+
+                if (cancelled) return;
+
+
+                // Calculate a conservative local deadline
+                const localExpiresAt =
+                    requestStartedAt +
+                    (challenge.expiresAt - challenge.issuedAt);
+
+
+                if (performance.now() >= localExpiresAt) {
+
+                    throw new Error(
+                        "The server challenge has expired."
+                    );
+                }
+
+
+                // Store the active challenge
+                serverChallengeRef.current = {
+                    ...challenge,
+                    localExpiresAt: localExpiresAt
+                };
+
+
+                // Create detector using server-generated challenge
+                const detector =
+                    createLivenessDetector(challenge);
+
+
+                livenessDetectorRef.current = detector;
+
+
+                setLivenessStatus(
+                    detector.getStatus(performance.now())
+                );
+
+            } catch (error) {
+
+                if (!cancelled) {
+
+                    setChallengeError(error.message);
+                }
+
+            } finally {
+
+                requestingChallenge = false;
+
+                if (!cancelled) {
+
+                    setChallengeLoading(false);
+                }
+            }
+        }
+
+        requestChallengeRef.current = loadServerChallenge;
 
         // Draw facial landmarks on canvas
         function drawLandmarks(faces) {
@@ -142,21 +242,69 @@ export default function FaceCamera({
                     const headResult = detectHeadMovement(result,video.videoWidth,video.videoHeight);
                     setHeadStatus(headResult);
                     
-                    const livenessResult = livenessDetector.update(result,headResult,timestamp);
-                    setLivenessStatus(livenessResult);
+                    const detector = livenessDetectorRef.current;
 
-                    latestFrameRef.current = {
-                        faceCount: faces.length,
-                        direction: headResult.direction,
-                        completed: livenessResult.completed,
-                        timestamp: timestamp
-                    };
+                    const serverChallenge = serverChallengeRef.current;
 
 
-                    // Discard captured image if verification is lost
-                    if (!livenessResult.completed || faces.length !== 1) {
+                    // Process liveness only when a server challenge exists
+                    if (detector && serverChallenge) {
 
-                        setCapturedImage(null);
+                        // Reject expired challenge locally
+                        if (performance.now() >= serverChallenge.localExpiresAt) {
+
+                            livenessDetectorRef.current = null;
+
+                            serverChallengeRef.current = null;
+
+                            latestFrameRef.current = null;
+
+                            setCapturedImage(null);
+
+                            setLivenessStatus(null);
+
+                            setExtractionResult(null);
+
+                            setStorageConsentGiven(false);
+
+                            setChallengeError(
+                                "Liveness challenge expired. Please restart."
+                            );
+
+                        } else {
+
+                            const livenessResult = detector.update(
+                                result,
+                                headResult,
+                                timestamp
+                            );
+
+                            setLivenessStatus(livenessResult);
+
+                            latestFrameRef.current = {
+
+                                faceCount: faces.length,
+
+                                direction: headResult.direction,
+
+                                completed: livenessResult.completed,
+
+                                timestamp: timestamp
+                            };
+
+                            // Discard captured image if verification is lost
+                            if (
+                                !livenessResult.completed ||
+                                faces.length !== 1
+                            ) {
+
+                                setCapturedImage(null);
+                            }
+                        }
+
+                    } else {
+
+                        latestFrameRef.current = null;
                     }
                 }
 
@@ -241,10 +389,11 @@ export default function FaceCamera({
 
                 setModelReady(true);
 
-
                 // Start facial landmark detection
-                animationId =
-                    requestAnimationFrame(detectFrame);
+                animationId = requestAnimationFrame(detectFrame);
+
+                // Request initial server-generated challenge
+                await loadServerChallenge();
 
 
             } catch (error) {
@@ -273,34 +422,36 @@ export default function FaceCamera({
 
             latestFrameRef.current = null;
 
-            livenessDetector.reset();
+            livenessDetectorRef.current?.reset();
 
-            if (
-                livenessDetectorRef.current === livenessDetector
-            ) {
+            livenessDetectorRef.current = null;
 
-                livenessDetectorRef.current = null;
-            }
+            serverChallengeRef.current = null;
+
+            requestChallengeRef.current = null;
 
             releaseResources();
         };
 
-    }, []);
+    }, [mode]);
 
     function restartLiveness() {
 
-        setCapturedImage(null);
-        setExtractionResult(null);
-        setStorageConsentGiven(false);
-
-        latestFrameRef.current = null;
-
-        if (livenessDetectorRef.current) {
-
-            setLivenessStatus(
-                livenessDetectorRef.current.reset()
-            );
+        if (submitting || challengeLoading) {
+            return;
         }
+
+        requestChallengeRef.current?.();
+    }
+
+    function hasActiveServerChallenge() {
+
+        const challenge = serverChallengeRef.current;
+
+        return Boolean(
+            challenge &&
+            performance.now() < challenge.localExpiresAt
+        );
     }
 
 
@@ -312,6 +463,7 @@ export default function FaceCamera({
 
         // Validate the current camera state
         if (
+            !hasActiveServerChallenge() ||
             !video ||
             video.readyState < 2 ||
             !video.videoWidth ||
@@ -366,6 +518,7 @@ export default function FaceCamera({
     async function submitFaceStorage() {
 
         if (
+            !hasActiveServerChallenge() ||
             !storageTestEnabled ||
             !storageConsentGiven ||
             !capturedImage ||
@@ -414,6 +567,7 @@ export default function FaceCamera({
     async function submitFaceVerification() {
 
         if (
+            !hasActiveServerChallenge() ||
             !isVerification ||
             !verificationTestEnabled ||
             !capturedImage ||
@@ -460,6 +614,7 @@ export default function FaceCamera({
     async function submitFaceExtraction() {
 
         if (
+            !hasActiveServerChallenge() ||
             !import.meta.env.DEV ||
             !capturedImage ||
             submitting
@@ -558,6 +713,38 @@ export default function FaceCamera({
             {ready && !modelReady && !error && (
 
                 <p>Loading facial landmark model...</p>
+
+            )}
+
+            {challengeLoading && !error && (
+
+                <p>
+                    Requesting liveness challenge...
+                </p>
+
+            )}
+
+            {challengeError && !error && (
+
+                <div className="face-liveness-challenge">
+
+                    <p
+                        role="alert"
+                        className="face-detection-warning"
+                    >
+                        {challengeError}
+                    </p>
+
+                    <button
+                        type="button"
+                        className="ua-btn"
+                        disabled={challengeLoading || submitting}
+                        onClick={restartLiveness}
+                    >
+                        Restart Challenge
+                    </button>
+
+                </div>
 
             )}
 
@@ -724,6 +911,7 @@ export default function FaceCamera({
                     <button
                         type="button"
                         className="ua-btn"
+                        disabled={submitting || challengeLoading}
                         onClick={restartLiveness}
                     >
                         Restart Challenge

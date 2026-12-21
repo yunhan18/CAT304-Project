@@ -349,3 +349,69 @@ export async function testFaceDeletion(confirmed) {
 
     return result;
 }
+
+// Request a server-generated liveness challenge
+export async function requestFaceChallenge(purpose) {
+
+    // Restrict to development testing
+    if (!import.meta.env.DEV) {
+
+        throw new Error(
+            "Facial challenge testing is disabled."
+        );
+    }
+
+
+    // Validate challenge purpose
+    if (
+        purpose !== "registration" &&
+        purpose !== "verification"
+    ) {
+
+        throw new Error(
+            "Invalid facial challenge purpose."
+        );
+    }
+
+
+    // Request challenge from backend
+    const result = await api(
+        "face/challenge",
+        { purpose: purpose }
+    );
+
+
+    // Validate server response
+    if (
+        result.ok !== true ||
+        result.testMode !== true ||
+        result.purpose !== purpose ||
+
+        typeof result.challengeId !== "string" ||
+        result.challengeId.length === 0 ||
+
+        !Array.isArray(result.challenges) ||
+        result.challenges.length !== 3 ||
+
+        [...result.challenges].sort().join(",")
+            !== "blink,left,right" ||
+
+        !Number.isSafeInteger(result.issuedAt) ||
+        !Number.isSafeInteger(result.expiresAt) ||
+        result.expiresAt <= result.issuedAt ||
+
+        !Number.isInteger(result.durationSeconds) ||
+        result.durationSeconds <= 0 ||
+
+        result.durationSeconds * 1000 >
+            result.expiresAt - result.issuedAt
+    ) {
+
+        throw new Error(
+            "Invalid liveness challenge response."
+        );
+    }
+
+
+    return result;
+}

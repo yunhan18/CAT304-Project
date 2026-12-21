@@ -25,9 +25,21 @@ function generateChallenges() {
 }
 
 
-export function createLivenessDetector() {
+export function createLivenessDetector(serverChallenge = null) {
 
     const blinkDetector = createBlinkDetector();
+
+
+    // Use the server sequence when supplied
+    const serverChallenges = serverChallenge
+        ? [...serverChallenge.challenges]
+        : null;
+
+
+    // Use the server-defined duration
+    const timeLimitMs = serverChallenge
+        ? serverChallenge.durationSeconds * 1000
+        : TIME_LIMIT;
 
     let challenges = [];
     let currentIndex = 0;
@@ -58,7 +70,7 @@ export function createLivenessDetector() {
                 blinkDetector.getStatus().blinkCount,
 
             remainingSeconds: deadline === null
-                ? TIME_LIMIT / 1000
+                ? timeLimitMs / 1000
                 : Math.max(
                     0,
                     Math.ceil(
@@ -92,12 +104,15 @@ export function createLivenessDetector() {
     // Begin a new random sequence
     function start(timestamp) {
 
-        challenges = generateChallenges();
+        // Follow the server sequence when available
+        challenges = serverChallenges
+            ? [...serverChallenges]
+            : generateChallenges();
 
         currentIndex = 0;
         phase = "center";
 
-        deadline = timestamp + TIME_LIMIT;
+        deadline = timestamp + timeLimitMs;
         heldSince = null;
 
         blinkDetector.reset();
