@@ -18,7 +18,14 @@ import {
     verifyFace
 } from "./faceService.js";
 
-import { faceRateLimiter } from "./faceRateLimiter.js";
+import {
+    faceRateLimiter,
+    faceChallengeRateLimiter
+} from "./faceRateLimiter.js";
+
+import {
+    createFaceChallenge
+} from "./faceChallenge.js";
 
 
 // Initialize router and repository
@@ -525,5 +532,97 @@ faceRoutes.post(
             message: "Facial profile removed successfully."
         });
 
+    }
+);
+
+// Endpoint 5: Generate server-side liveness challenge
+faceRoutes.post(
+    "/api/face/challenge",
+
+    requireStudent,
+
+    requireDevelopmentFaceTesting,
+
+    (req, res, next) => {
+
+        // Validate request format
+        requireValue(
+            req.is("application/json"),
+            "JSON request is required.",
+            415
+        );
+
+
+        const purpose = req.body?.purpose;
+
+
+        // Validate challenge purpose
+        requireValue(
+            purpose === "registration" ||
+                purpose === "verification",
+
+            "Invalid facial challenge purpose.",
+
+            400
+        );
+
+
+        // Determine appropriate test configuration
+        const registration =
+            purpose === "registration";
+
+
+        const testEnabled = registration
+            ? process.env.FACE_REGISTRATION_TEST_MODE
+            : process.env.FACE_VERIFICATION_TEST_MODE;
+
+
+        const allowedUid = registration
+            ? process.env.FACE_REGISTRATION_TEST_UID
+            : process.env.FACE_VERIFICATION_TEST_UID;
+
+
+        requireValue(
+            testEnabled === "true",
+            "Facial testing is not enabled for this purpose.",
+            403
+        );
+
+
+        requireValue(
+            allowedUid && req.uid === allowedUid,
+            "This account is not authorized for challenge testing.",
+            403
+        );
+
+
+        next();
+    },
+
+    faceChallengeRateLimiter,
+
+    (req, res) => {
+
+        // Create challenge for authenticated student
+        const challenge = createFaceChallenge(
+
+            req.uid,
+
+            req.body.purpose
+        );
+
+
+        // Prevent caching challenge responses
+        res.set("Cache-Control", "no-store");
+
+
+        res.status(201).json({
+
+            ok: true,
+
+            testMode: true,
+
+            ...challenge
+        });
     }
 );

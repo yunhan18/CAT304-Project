@@ -1,83 +1,89 @@
-// Facial recognition API rate limiter
-
 const WINDOW_MS = 60 * 1000;
 
 const MAX_REQUESTS = 5;
 
-// Store request counts for each authenticated student
-const requestRecords = new Map();
+
+// Create an independent rate limiter
+function createFaceRateLimiter() {
+
+    const requestRecords = new Map();
 
 
-export function faceRateLimiter(req, res, next) {
+    return function (req, res, next) {
 
-    const studentId = req.uid;
+        const studentId = req.uid;
 
-    // Validate authenticated student identity
-    if (
-        typeof studentId !== "string" ||
-        studentId.length === 0
-    ) {
-        return res.status(401).json({
-            error: "Invalid student identity."
-        });
-    }
-
-
-    const now = Date.now();
-
-
-    // Remove expired request records
-    for (const [uid, record] of requestRecords) {
-
-        if (now >= record.resetAt) {
-
-            requestRecords.delete(uid);
+        if (
+            typeof studentId !== "string" ||
+            studentId.length === 0
+        ) {
+            return res.status(401).json({
+                error: "Invalid student identity."
+            });
         }
-    }
 
 
-    // Retrieve student's request record
-    let record = requestRecords.get(studentId);
+        const now = Date.now();
 
 
-    // Create a new request window
-    if (!record) {
+        // Remove expired request records
+        for (const [uid, record] of requestRecords) {
 
-        record = {
-            count: 0,
-            resetAt: now + WINDOW_MS
-        };
+            if (now >= record.resetAt) {
 
-        requestRecords.set(studentId, record);
-    }
+                requestRecords.delete(uid);
+            }
+        }
 
 
-    // Reject requests exceeding the limit
-    if (record.count >= MAX_REQUESTS) {
-
-        const retryAfter = Math.max(
-            1,
-            Math.ceil(
-                (record.resetAt - now) / 1000
-            )
-        );
-
-        res.set("Retry-After", String(retryAfter));
-
-        return res.status(429).json({
-            error:
-                "Too many facial recognition requests. " +
-                `Please try again in ${retryAfter} seconds.`,
-
-            retryAfter: retryAfter
-        });
-    }
+        let record = requestRecords.get(studentId);
 
 
-    // Count the current request
-    record.count++;
+        if (!record) {
+
+            record = {
+                count: 0,
+                resetAt: now + WINDOW_MS
+            };
+
+            requestRecords.set(studentId, record);
+        }
 
 
-    // Continue processing the request
-    next();
+        if (record.count >= MAX_REQUESTS) {
+
+            const retryAfter = Math.max(
+                1,
+                Math.ceil(
+                    (record.resetAt - now) / 1000
+                )
+            );
+
+            res.set("Retry-After", String(retryAfter));
+
+            return res.status(429).json({
+
+                error:
+                    "Too many facial recognition requests. " +
+                    `Please try again in ${retryAfter} seconds.`,
+
+                retryAfter: retryAfter
+            });
+        }
+
+
+        record.count++;
+
+        next();
+    };
 }
+
+
+// Shared limiter for registration and verification
+export const faceRateLimiter =
+    createFaceRateLimiter();
+
+
+// Independent limiter for challenge generation
+export const faceChallengeRateLimiter =
+    createFaceRateLimiter();
