@@ -144,6 +144,8 @@ export function verifyQr(s, token, now = seconds()) {
     "Invalid QR code",
   );
 }
+// Keep the default session's GPS accuracy tolerance for smaller classrooms.
+const GPS_ACCURACY_FLOOR_METRES = 100;
 export function verifyGps(s, g, now = seconds()) {
   requireValue(
     g &&
@@ -156,9 +158,13 @@ export function verifyGps(s, g, now = seconds()) {
     Math.abs(g.latitude) <= 90 &&
       Math.abs(g.longitude) <= 180 &&
       g.accuracy >= 0 &&
-      g.accuracy <= s.radius &&
       Math.abs(now - g.timestamp / 1000) <= 60,
-    "GPS reading is stale or inaccurate; retry",
+    "GPS reading is stale or invalid. Try again.",
+  );
+  const maxAccuracy = Math.max(GPS_ACCURACY_FLOOR_METRES, s.radius);
+  requireValue(
+    g.accuracy <= maxAccuracy,
+    `GPS uncertainty is ${Math.ceil(g.accuracy)} m. Enable precise location and retry (maximum ${maxAccuracy} m).`,
   );
   const rad = (x) => (x * Math.PI) / 180;
   const a =
@@ -168,8 +174,9 @@ export function verifyGps(s, g, now = seconds()) {
       Math.sin(rad(g.longitude - s.lon) / 2) ** 2;
   const distance = 6371000 * 2 * Math.asin(Math.sqrt(Math.min(1, a)));
   requireValue(
-    distance <= s.radius,
-    `Outside attendance area (${Math.round(distance)} m away)`,
+    // Allow one micrometre for floating-point error at the boundary.
+    distance <= s.radius + 1e-6,
+    `Outside attendance area (${Math.ceil(distance)} m away, allowed radius ${s.radius} m)`,
   );
   return distance;
 }
