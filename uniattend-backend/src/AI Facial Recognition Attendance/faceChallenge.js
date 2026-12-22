@@ -97,3 +97,94 @@ export function createFaceChallenge(studentId, purpose) {
         durationSeconds: LIVENESS_DURATION_SECONDS
     };
 }
+
+// Retrieve and validate an active challenge
+export function getActiveFaceChallenge(
+    studentId,
+    purpose,
+    challengeId
+) {
+
+    // Validate challenge ID
+    if (
+        typeof challengeId !== "string" ||
+        challengeId.length === 0
+    ) {
+
+        return null;
+    }
+
+
+    // Retrieve challenge using student and purpose
+    const key = JSON.stringify([
+        studentId,
+        purpose
+    ]);
+
+
+    const challenge = activeChallenges.get(key);
+
+
+    // Reject missing challenge
+    if (!challenge) {
+
+        return null;
+    }
+
+
+    // Reject expired challenge
+    if (Date.now() >= challenge.expiresAt) {
+
+        activeChallenges.delete(key);
+
+        return null;
+    }
+
+
+    // Reject incorrect challenge ID
+    if (challenge.challengeId !== challengeId) {
+
+        return null;
+    }
+
+
+    // Return a copy of the valid challenge
+    return {
+        ...challenge,
+        challenges: [...challenge.challenges]
+    };
+}
+
+// Consume a challenge so it cannot be reused
+export function consumeFaceChallenge(
+    studentId,
+    purpose,
+    challengeId
+) {
+
+    // Validate the challenge first
+    const challenge = getActiveFaceChallenge(
+        studentId,
+        purpose,
+        challengeId
+    );
+
+
+    if (!challenge) {
+
+        return null;
+    }
+
+
+    const key = JSON.stringify([
+        studentId,
+        purpose
+    ]);
+
+
+    // Remove challenge from active challenge storage
+    activeChallenges.delete(key);
+
+
+    return challenge;
+}
