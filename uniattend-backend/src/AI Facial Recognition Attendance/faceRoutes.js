@@ -37,11 +37,17 @@ import {
     compareFaceEmbeddings
 } from "./faceIdentity.js";
 
+import {
+    createFaceReplayGuard
+} from "./faceReplayGuard.js";
+
 
 // Initialize router and repository
 export const faceRoutes = Router();
 
 const repository = createFaceRepository(db);
+
+const replayGuard = createFaceReplayGuard();
 
 const TEST_CONSENT_VERSION = "test-v1";
 
@@ -303,6 +309,49 @@ function prepareLiveChallenge(req, res, purpose) {
 
 
     return challenge;
+}
+
+// Detect duplicate liveness video submissions
+function validateLiveVideoReplay(req, res) {
+
+    const result = replayGuard.reserveVideo(
+        req.body
+    );
+
+
+    if (result.allowed) {
+
+        return true;
+    }
+
+
+    if (result.reasonCode === "VIDEO_REPLAY") {
+
+        res.status(409).json({
+
+            error:
+                "This liveness video has already been submitted. " +
+                "Please record a new video.",
+
+            reasonCode: "VIDEO_REPLAY"
+
+        });
+
+        return false;
+    }
+
+
+    res.status(503).json({
+
+        error:
+            "Facial recognition replay protection is temporarily busy.",
+
+        reasonCode: result.reasonCode
+
+    });
+
+
+    return false;
 }
 
 // Handle structured AI service errors
@@ -975,6 +1024,12 @@ faceRoutes.post(
             });
         }
 
+        // Prevent duplicate video submission
+        if (!validateLiveVideoReplay(req, res)) {
+
+            return;
+        }
+
 
         // Analyse video using server-generated challenge sequence
         let aiResult;
@@ -1156,6 +1211,12 @@ faceRoutes.post(
                 reasonCode: "FACE_NOT_REGISTERED"
 
             });
+        }
+
+        // Prevent duplicate video submission
+        if (!validateLiveVideoReplay(req, res)) {
+
+            return;
         }
 
 
