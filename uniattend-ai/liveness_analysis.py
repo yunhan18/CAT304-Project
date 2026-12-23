@@ -25,6 +25,8 @@ def analyze_liveness_video(
     transitions = []
     previous_state = None
 
+    identity_frame_timestamps = []
+
     try:
 
         # Create a fresh MediaPipe instance for each video
@@ -93,6 +95,38 @@ def analyze_liveness_video(
 
                         })
 
+                        if previous_state is not None:
+
+                            old_phase, old_count = previous_state
+
+                            center_checkpoint = (
+
+                                old_phase == "center"
+
+                                and status["phase"] in (
+                                    "action",
+                                    "completed"
+                                )
+
+                            )
+
+                            action_checkpoint = (
+
+                                old_phase == "action"
+
+                                and status["phase"] == "center"
+
+                                and status["completed_challenges"]
+                                    == old_count + 1
+
+                            )
+
+                            if center_checkpoint or action_checkpoint:
+
+                                identity_frame_timestamps.append(
+                                    timestamp_ms
+                                )
+
                         previous_state = state
 
                     # Stop early only if validation has failed
@@ -115,7 +149,13 @@ def analyze_liveness_video(
 
         "analyzed_until_ms": last_timestamp_ms,
 
-        "transitions": transitions
+        "transitions": transitions,
+
+        "identity_frame_timestamps_ms": (
+            identity_frame_timestamps
+            if final_result["passed"]
+            else []
+        )
 
     }
 

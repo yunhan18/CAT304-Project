@@ -41,6 +41,10 @@ def main():
 
             "analyzed_until_ms": (
                 result["analyzed_until_ms"]
+            ),
+
+            "identity_frame_timestamps_ms": (
+                result["identity_frame_timestamps_ms"]
             )
 
         }

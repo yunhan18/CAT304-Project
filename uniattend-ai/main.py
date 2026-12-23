@@ -9,7 +9,7 @@ import numpy as np
 
 from fastapi import (
     FastAPI, File, Form, UploadFile,
-    HTTPException, Depends, Request
+    HTTPException, Depends, Request, Response
 )
 from fastapi.security import APIKeyHeader
 from face_recognition import FaceRecognitionEngine
@@ -23,6 +23,10 @@ from liveness_worker_client import (
     LivenessWorkerTimeout,
     validate_challenge_steps,
     run_liveness_worker
+)
+
+from liveness_identity import (
+    extract_liveness_embedding
 )
 
 
@@ -219,14 +223,11 @@ def verify_face(
             detail=str(error)
         )
 
-# Endpoint 4: Analyse liveness recording
-@app.post(
-    "/analyze-liveness",
-    dependencies=[Depends(authenticate_service)]
-)
-async def analyze_liveness(
+# Shared liveness request processing
+async def process_liveness(
     request: Request,
-    steps: str = ""
+    steps: str,
+    include_identity: bool = False
 ):
 
     # Validate the supplied challenge sequence
@@ -342,6 +343,8 @@ async def analyze_liveness(
 
             )
 
+        video_bytes = bytes(video_data)
+
         # Execute liveness analysis outside the async event loop
         try:
 
@@ -349,7 +352,7 @@ async def analyze_liveness(
 
                 run_liveness_worker,
 
-                bytes(video_data),
+                video_bytes,
 
                 expected_steps
 
@@ -375,7 +378,11 @@ async def analyze_liveness(
 
             )
 
-        return {
+        identity_timestamps = result.pop(
+            "identity_frame_timestamps_ms"
+        )
+
+        response = {
 
             "success": True,
 
@@ -383,6 +390,116 @@ async def analyze_liveness(
 
         }
 
+        # Preserve the original liveness-only behaviour
+        if not include_identity:
+
+            return response
+
+        response["liveness_passed"] = result["passed"]
+
+        response["identity_consistent"] = None
+
+        # Never extract an embedding from a failed recording
+        if not result["passed"]:
+
+            return response
+
+        try:
+
+            embedding = await run_in_threadpool(
+
+                extract_liveness_embedding,
+
+                video_bytes,
+
+                identity_timestamps,
+
+                engine,
+
+                model_lock,
+
+                THRESHOLD
+
+            )
+
+        except ValueError:
+
+            response["passed"] = False
+
+            response["identity_consistent"] = False
+
+            response["message"] = (
+                "Facial identity consistency check failed."
+            )
+
+            return response
+
+        except Exception as error:
+
+            print(
+                "Identity analysis failed:",
+                type(error).__name__
+            )
+
+            raise HTTPException(
+
+                status_code=503,
+
+                detail="Facial identity analysis is unavailable."
+
+            )
+
+        # Return embedding only after both checks pass
+        response.update({
+
+            "identity_consistent": True,
+
+            "embedding_size": len(embedding),
+
+            "model": MODEL_NAME,
+
+            "embedding": embedding.tolist()
+
+        })
+
+        return response
+
     finally:
 
         liveness_slot.release()
+
+# Endpoint 4: Liveness analysis only
+@app.post(
+    "/analyze-liveness",
+    dependencies=[Depends(authenticate_service)]
+)
+async def analyze_liveness(
+    request: Request,
+    steps: str = ""
+):
+
+    return await process_liveness(
+        request,
+        steps,
+        include_identity=False
+    )
+
+
+# Endpoint 5: Extract identity from validated video
+@app.post(
+    "/extract-live-embedding",
+    dependencies=[Depends(authenticate_service)]
+)
+async def extract_live_embedding(
+    request: Request,
+    response: Response,
+    steps: str = ""
+):
+
+    response.headers["Cache-Control"] = "no-store"
+
+    return await process_liveness(
+        request,
+        steps,
+        include_identity=True
+    )

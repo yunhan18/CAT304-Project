@@ -232,6 +232,46 @@ def run_liveness_worker(
         raise LivenessWorkerError(
             "Invalid liveness result values."
         )
+    
+    identity_timestamps = result.get(
+        "identity_frame_timestamps_ms"
+    )
+
+    if not isinstance(identity_timestamps, list):
+
+        raise LivenessWorkerError(
+            "Invalid identity checkpoints."
+        )
+
+    if passed:
+
+        if (
+            len(identity_timestamps) != 7
+
+            or not all(
+                type(timestamp) is int
+                and 0 <= timestamp <= timestamp_ms
+                for timestamp in identity_timestamps
+            )
+
+            or any(
+                current <= previous
+                for previous, current in zip(
+                    identity_timestamps,
+                    identity_timestamps[1:]
+                )
+            )
+        ):
+
+            raise LivenessWorkerError(
+                "Invalid identity checkpoint sequence."
+            )
+
+    elif identity_timestamps:
+
+        raise LivenessWorkerError(
+            "Unexpected identity checkpoints."
+        )
 
     return {
 
@@ -241,7 +281,11 @@ def run_liveness_worker(
 
         "frames_analyzed": frame_count,
 
-        "analyzed_until_ms": timestamp_ms
+        "analyzed_until_ms": timestamp_ms,
+
+        "identity_frame_timestamps_ms": (
+            identity_timestamps
+        )
 
     }
 
