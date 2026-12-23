@@ -24,8 +24,18 @@ import {
 } from "./faceRateLimiter.js";
 
 import {
-    createFaceChallenge
+    createFaceChallenge,
+    consumeFaceChallenge
 } from "./faceChallenge.js";
+
+import {
+    extractLiveEmbedding,
+    LiveFaceServiceError
+} from "./faceLiveService.js";
+
+import {
+    compareFaceEmbeddings
+} from "./faceIdentity.js";
 
 
 // Initialize router and repository
@@ -39,11 +49,26 @@ const STORAGE_TEST_CONSENT_VERSION = "test-storage-v1";
 
 const VERIFICATION_TEST_CONSENT_VERSION = "test-verify-v1";
 
+const LIVE_TEST_CONSENT_VERSION = "test-live-v1";
+
+const LIVE_STORAGE_CONSENT_VERSION = "test-live-storage-v1";
+
+const LIVE_VERIFICATION_CONSENT_VERSION = "test-live-verify-v1";
+
 const imageParser = express.raw({
     type: "image/jpeg",
     limit: "5mb"
 });
 
+const videoParser = express.raw({
+
+    type: "video/webm",
+
+    limit: "5mb",
+
+    inflate: false
+
+});
 
 // Ensure only active students can access facial functions
 function requireStudent(req, res, next) {
@@ -79,6 +104,279 @@ function requireDevelopmentFaceTesting(req, res, next) {
     next();
 }
 
+// Enable live facial recognition testing
+function requireLiveFaceTesting(req, res, next) {
+
+    res.set("Cache-Control", "no-store");
+
+    requireValue(
+        process.env.FACE_LIVE_TEST_MODE === "true",
+        "Live facial recognition testing is disabled.",
+        403
+    );
+
+    next();
+}
+
+// Disable legacy JPEG testing when live testing is enabled
+function requireLegacyImageTesting(req, res, next) {
+
+    requireValue(
+        process.env.FACE_LIVE_TEST_MODE !== "true",
+
+        "Legacy JPEG facial testing is disabled during live video testing.",
+
+        403
+    );
+
+    next();
+}
+
+// Validate live facial recognition requests
+function validateLiveFaceRequest(purpose) {
+
+    return (req, res, next) => {
+
+        const registration =
+            purpose === "registration";
+
+
+        const testEnabled = registration
+
+            ? process.env.FACE_REGISTRATION_TEST_MODE
+
+            : process.env.FACE_VERIFICATION_TEST_MODE;
+
+
+        const allowedUid = registration
+
+            ? process.env.FACE_REGISTRATION_TEST_UID
+
+            : process.env.FACE_VERIFICATION_TEST_UID;
+
+
+        requireValue(
+            testEnabled === "true",
+            "Facial testing is disabled for this purpose.",
+            403
+        );
+
+
+        requireValue(
+            allowedUid && req.uid === allowedUid,
+            "This account is not authorized for live facial testing.",
+            403
+        );
+
+
+        let expectedConsentVersion;
+
+
+        if (registration) {
+
+            // Require an explicit registration mode
+            requireValue(
+                req.query.mode === "extract-test" ||
+                req.query.mode === "write-test",
+                "Invalid facial registration test mode.",
+                400
+            );
+
+
+            const writeTest =
+                req.query.mode === "write-test";
+
+
+            // Restrict Firebase write testing
+            if (writeTest) {
+
+                requireValue(
+                    process.env.FACE_REGISTRATION_WRITE_TEST_MODE
+                        === "true",
+
+                    "Facial profile storage testing is disabled.",
+
+                    403
+                );
+            }
+
+
+            expectedConsentVersion = writeTest
+
+                ? LIVE_STORAGE_CONSENT_VERSION
+
+                : LIVE_TEST_CONSENT_VERSION;
+
+        } else {
+
+            expectedConsentVersion =
+                LIVE_VERIFICATION_CONSENT_VERSION;
+        }
+
+
+        // Require the appropriate consent version
+        requireValue(
+            req.query.consentVersion === expectedConsentVersion,
+            "Facial video processing consent is required.",
+            400
+        );
+
+
+        // Accept only WebM video
+        requireValue(
+            req.is("video/webm"),
+            "Only WebM videos are supported.",
+            415
+        );
+
+
+        next();
+    };
+}
+
+// Validate video and consume a server-issued challenge
+function prepareLiveChallenge(req, res, purpose) {
+
+    const videoBuffer = req.body;
+
+
+    // Validate video content
+    if (
+        !Buffer.isBuffer(videoBuffer) ||
+        videoBuffer.length < 4 ||
+        videoBuffer.length > 5 * 1024 * 1024
+    ) {
+
+        res.status(400).json({
+
+            error: "Valid liveness video is required.",
+
+            reasonCode: "INVALID_VIDEO"
+
+        });
+
+        return null;
+    }
+
+
+    // Preliminary WebM signature check
+    if (
+        videoBuffer[0] !== 0x1A ||
+        videoBuffer[1] !== 0x45 ||
+        videoBuffer[2] !== 0xDF ||
+        videoBuffer[3] !== 0xA3
+    ) {
+
+        res.status(400).json({
+
+            error: "Invalid WebM video.",
+
+            reasonCode: "INVALID_VIDEO"
+
+        });
+
+        return null;
+    }
+
+
+    // Validate and consume challenge before asynchronous processing
+    const challenge = consumeFaceChallenge(
+        req.uid,
+        purpose,
+        req.query.challengeId
+    );
+
+
+    if (!challenge) {
+
+        res.status(400).json({
+
+            error:
+                "Liveness challenge is invalid, expired or already used.",
+
+            reasonCode: "INVALID_CHALLENGE"
+
+        });
+
+        return null;
+    }
+
+
+    return challenge;
+}
+
+// Handle structured AI service errors
+function respondLiveServiceError(res, error) {
+
+    if (!(error instanceof LiveFaceServiceError)) {
+
+        throw error;
+    }
+
+
+    const statusCodes = {
+
+        INVALID_VIDEO: 400,
+
+        INVALID_CHALLENGE: 400,
+
+        AI_BUSY: 429,
+
+        AI_UNAVAILABLE: 503,
+
+        AI_INVALID_RESPONSE: 502
+
+    };
+
+
+    const statusCode =
+        statusCodes[error.code] || 503;
+
+
+    return res.status(statusCode).json({
+
+        error: error.message,
+
+        reasonCode: error.code
+
+    });
+}
+
+
+// Return a failed liveness or identity consistency result
+function respondLiveFailure(res, result, purpose) {
+
+    const message =
+        result.reasonCode === "IDENTITY_INCONSISTENT"
+
+            ? "Facial identity was inconsistent during the recording."
+
+            : "Liveness challenges were not completed successfully.";
+
+
+    return res.json({
+
+        ok: true,
+
+        testMode: true,
+
+        passed: false,
+
+        ...(purpose === "registration"
+            ? { registered: false }
+            : { verified: false }),
+
+        livenessPassed: result.livenessPassed,
+
+        identityConsistent: result.identityConsistent,
+
+        reasonCode: result.reasonCode,
+
+        message: message
+
+    });
+}
+
 
 // Endpoint 1: Check facial registration status
 faceRoutes.get(
@@ -99,10 +397,9 @@ faceRoutes.get(
 
 faceRoutes.post(
     "/api/face/register",
-
     requireStudent,
-
     requireDevelopmentFaceTesting,
+    requireLegacyImageTesting,
 
     (req, res, next) => {
 
@@ -326,10 +623,9 @@ faceRoutes.post(
 // Endpoint 3: Verify student's facial identity
 faceRoutes.post(
     "/api/face/verify",
-
     requireStudent,
-
     requireDevelopmentFaceTesting,
+    requireLegacyImageTesting,
 
     (req, res, next) => {
 
@@ -625,4 +921,317 @@ faceRoutes.post(
             ...challenge
         });
     }
+);
+
+// Endpoint 6: Live facial registration
+faceRoutes.post(
+
+    "/api/face/live/register",
+
+    requireStudent,
+
+    requireDevelopmentFaceTesting,
+
+    requireLiveFaceTesting,
+
+    validateLiveFaceRequest("registration"),
+
+    faceRateLimiter,
+
+    videoParser,
+
+    async (req, res) => {
+
+        const studentId = req.uid;
+
+
+        // Validate and consume registration challenge
+        const challenge = prepareLiveChallenge(
+            req,
+            res,
+            "registration"
+        );
+
+
+        if (!challenge) {
+
+            return;
+        }
+
+
+        // Prevent duplicate registration
+        const registered =
+            await repository.hasFaceProfile(studentId);
+
+
+        if (registered) {
+
+            return res.status(409).json({
+
+                error: "Face is already registered.",
+
+                reasonCode: "ALREADY_REGISTERED"
+
+            });
+        }
+
+
+        // Analyse video using server-generated challenge sequence
+        let aiResult;
+
+
+        try {
+
+            aiResult = await extractLiveEmbedding(
+
+                req.body,
+
+                challenge.challenges
+
+            );
+
+        } catch (error) {
+
+            return respondLiveServiceError(
+                res,
+                error
+            );
+        }
+
+
+        // Reject failed liveness or identity consistency
+        if (!aiResult.passed) {
+
+            return respondLiveFailure(
+                res,
+                aiResult,
+                "registration"
+            );
+        }
+
+
+        // Controlled facial profile storage test
+        if (req.query.mode === "write-test") {
+
+            try {
+
+                await repository.saveFaceProfile(
+
+                    studentId,
+
+                    aiResult.embedding,
+
+                    LIVE_STORAGE_CONSENT_VERSION
+
+                );
+
+            } catch (error) {
+
+                // Prevent concurrent duplicate registration
+                if (
+                    error.code === 6 ||
+                    error.code === "already-exists"
+                ) {
+
+                    return res.status(409).json({
+
+                        error: "Face is already registered.",
+
+                        reasonCode: "ALREADY_REGISTERED"
+
+                    });
+                }
+
+                throw error;
+            }
+
+
+            return res.status(201).json({
+
+                ok: true,
+
+                testMode: true,
+
+                passed: true,
+
+                registered: true,
+
+                livenessPassed: true,
+
+                identityConsistent: true,
+
+                embeddingSize: aiResult.embeddingSize,
+
+                model: aiResult.model,
+
+                reasonCode: null,
+
+                message:
+                    "Live facial profile registered successfully."
+
+            });
+        }
+
+
+        // Extraction-only testing
+        // Do not store or return the facial embedding
+        return res.json({
+
+            ok: true,
+
+            testMode: true,
+
+            passed: true,
+
+            registered: false,
+
+            livenessPassed: true,
+
+            identityConsistent: true,
+
+            embeddingExtracted: true,
+
+            embeddingSize: aiResult.embeddingSize,
+
+            model: aiResult.model,
+
+            reasonCode: null,
+
+            message:
+                "Live facial embedding extracted successfully."
+
+        });
+
+    }
+
+);
+
+// Endpoint 7: Live facial verification
+faceRoutes.post(
+
+    "/api/face/live/verify",
+
+    requireStudent,
+
+    requireDevelopmentFaceTesting,
+
+    requireLiveFaceTesting,
+
+    validateLiveFaceRequest("verification"),
+
+    faceRateLimiter,
+
+    videoParser,
+
+    async (req, res) => {
+
+        const studentId = req.uid;
+
+
+        // Validate and consume verification challenge
+        const challenge = prepareLiveChallenge(
+            req,
+            res,
+            "verification"
+        );
+
+
+        if (!challenge) {
+
+            return;
+        }
+
+
+        // Retrieve student's registered facial profile
+        const profile =
+            await repository.getFaceProfile(studentId);
+
+
+        if (!profile) {
+
+            return res.status(404).json({
+
+                error: "Facial profile is not registered.",
+
+                reasonCode: "FACE_NOT_REGISTERED"
+
+            });
+        }
+
+
+        // Analyse the current liveness video
+        let aiResult;
+
+
+        try {
+
+            aiResult = await extractLiveEmbedding(
+
+                req.body,
+
+                challenge.challenges
+
+            );
+
+        } catch (error) {
+
+            return respondLiveServiceError(
+                res,
+                error
+            );
+        }
+
+
+        // Reject unsuccessful liveness or identity validation
+        if (!aiResult.passed) {
+
+            return respondLiveFailure(
+                res,
+                aiResult,
+                "verification"
+            );
+        }
+
+
+        // Compare live and registered facial embeddings
+        const comparison = compareFaceEmbeddings(
+
+            profile.embedding,
+
+            aiResult.embedding
+
+        );
+
+
+        // Return only the verification result
+        return res.json({
+
+            ok: true,
+
+            testMode: true,
+
+            passed: comparison.matched,
+
+            verified: comparison.matched,
+
+            livenessPassed: true,
+
+            identityConsistent: true,
+
+            similarity: comparison.similarity,
+
+            threshold: comparison.threshold,
+
+            reasonCode: comparison.reasonCode,
+
+            message: comparison.matched
+
+                ? "Live facial verification successful."
+
+                : "Face does not match the registered profile."
+
+        });
+
+    }
+
 );

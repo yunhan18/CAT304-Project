@@ -415,3 +415,317 @@ export async function requestFaceChallenge(purpose) {
 
     return result;
 }
+
+// Submit recorded liveness video for controlled testing
+async function requestLiveFaceTest(
+    videoBlob,
+    challengeId,
+    mode
+) {
+
+    // Restrict to development testing
+    if (
+        !import.meta.env.DEV ||
+        import.meta.env.VITE_FACE_LIVE_TEST_MODE !== "true"
+    ) {
+
+        throw new Error(
+            "Live facial recognition testing is disabled."
+        );
+    }
+
+
+    // Validate recorded video
+    if (
+        !(videoBlob instanceof Blob) ||
+        videoBlob.type.split(";")[0] !== "video/webm" ||
+        videoBlob.size === 0
+    ) {
+
+        throw new Error(
+            "A valid WebM video is required."
+        );
+    }
+
+
+    // Validate video size
+    if (videoBlob.size > 5 * 1024 * 1024) {
+
+        throw new Error(
+            "Liveness video exceeds the 5 MB limit."
+        );
+    }
+
+
+    // Validate challenge ID
+    if (
+        typeof challengeId !== "string" ||
+        challengeId.trim() === ""
+    ) {
+
+        throw new Error(
+            "A valid liveness challenge is required."
+        );
+    }
+
+
+    let endpoint;
+
+    let consentVersion;
+
+
+    // Configure registration extraction testing
+    if (mode === "extract-test") {
+
+        endpoint = "face/live/register";
+
+        consentVersion = "test-live-v1";
+
+    } else if (mode === "write-test") {
+
+        // Restrict facial profile storage
+        if (
+            import.meta.env.VITE_FACE_STORAGE_TEST_MODE
+                !== "true"
+        ) {
+
+            throw new Error(
+                "Facial storage testing is disabled."
+            );
+        }
+
+
+        endpoint = "face/live/register";
+
+        consentVersion = "test-live-storage-v1";
+
+    } else if (mode === "verification") {
+
+        // Restrict facial verification testing
+        if (
+            import.meta.env.VITE_FACE_VERIFICATION_TEST_MODE
+                !== "true"
+        ) {
+
+            throw new Error(
+                "Facial verification testing is disabled."
+            );
+        }
+
+
+        endpoint = "face/live/verify";
+
+        consentVersion = "test-live-verify-v1";
+
+    } else {
+
+        throw new Error(
+            "Invalid live facial recognition mode."
+        );
+    }
+
+
+    // Include server-issued challenge ID
+    const params = new URLSearchParams({
+
+        challengeId: challengeId,
+
+        consentVersion: consentVersion
+
+    });
+
+
+    if (mode !== "verification") {
+
+        params.set("mode", mode);
+    }
+
+
+    // Submit video to Node.js backend
+    const response = await apiFetch(
+
+        `${endpoint}?${params}`,
+
+        {
+
+            method: "POST",
+
+            headers: {
+
+                "Content-Type": "video/webm",
+
+                "X-UniAttend": "1"
+
+            },
+
+            body: videoBlob
+
+        }
+
+    );
+
+
+    // Parse backend response
+    let result;
+
+
+    try {
+
+        result = await response.json();
+
+    } catch {
+
+        throw new Error(
+            `Invalid response from live facial recognition API (HTTP ${response.status}).`
+        );
+    }
+
+
+    // Handle unsuccessful API requests
+    if (!response.ok) {
+
+        const error = new Error(
+
+            result.error ||
+            "Live facial recognition request failed."
+
+        );
+
+        error.status = response.status;
+
+        error.reasonCode =
+            result.reasonCode || null;
+
+        throw error;
+    }
+
+
+    // Validate general response structure
+    if (
+        !result ||
+        result.ok !== true ||
+        result.testMode !== true ||
+        typeof result.passed !== "boolean" ||
+        Object.hasOwn(result, "embedding")
+    ) {
+
+        throw new Error(
+            "Invalid live facial recognition response."
+        );
+    }
+
+
+    // Return failed liveness or facial verification result
+    if (!result.passed) {
+
+        return result;
+    }
+
+
+    // Require successful liveness and identity consistency
+    if (
+        result.livenessPassed !== true ||
+        result.identityConsistent !== true
+    ) {
+
+        throw new Error(
+            "Invalid liveness verification result."
+        );
+    }
+
+
+    // Validate extraction result
+    if (mode === "extract-test") {
+
+        if (
+            result.embeddingExtracted !== true ||
+            result.registered !== false ||
+            result.embeddingSize !== 512 ||
+            result.model !== "buffalo_l"
+        ) {
+
+            throw new Error(
+                "Invalid live facial extraction result."
+            );
+        }
+    }
+
+
+    // Validate storage result
+    if (mode === "write-test") {
+
+        if (
+            response.status !== 201 ||
+            result.registered !== true ||
+            result.embeddingSize !== 512 ||
+            result.model !== "buffalo_l"
+        ) {
+
+            throw new Error(
+                "Invalid live facial registration result."
+            );
+        }
+    }
+
+
+    // Validate verification result
+    if (mode === "verification") {
+
+        if (
+            result.verified !== true ||
+            !Number.isFinite(result.similarity) ||
+            result.similarity < -1 ||
+            result.similarity > 1
+        ) {
+
+            throw new Error(
+                "Invalid live facial verification result."
+            );
+        }
+    }
+
+
+    return result;
+}
+
+
+// Test live facial embedding extraction
+export async function testLiveFaceExtraction(
+    videoBlob,
+    challengeId
+) {
+
+    return requestLiveFaceTest(
+        videoBlob,
+        challengeId,
+        "extract-test"
+    );
+}
+
+
+// Test live facial profile storage
+export async function testLiveFaceStorage(
+    videoBlob,
+    challengeId
+) {
+
+    return requestLiveFaceTest(
+        videoBlob,
+        challengeId,
+        "write-test"
+    );
+}
+
+
+// Test live facial identity verification
+export async function testLiveFaceVerification(
+    videoBlob,
+    challengeId
+) {
+
+    return requestLiveFaceTest(
+        videoBlob,
+        challengeId,
+        "verification"
+    );
+}

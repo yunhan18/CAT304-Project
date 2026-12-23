@@ -26,8 +26,12 @@ export default function FaceRegistration() {
     const [verificationConsentGiven, setVerificationConsentGiven] =
         useState(false);
 
-    const verificationTestEnabled =
+    const liveTestEnabled =
         import.meta.env.DEV &&
+        import.meta.env.VITE_FACE_LIVE_TEST_MODE === "true";
+
+    const verificationTestEnabled =
+        liveTestEnabled &&
         import.meta.env.VITE_FACE_VERIFICATION_TEST_MODE === "true";
 
     const [deleting, setDeleting] = useState(false);
@@ -214,18 +218,23 @@ export default function FaceRegistration() {
                             </p>
 
                             <p>
-                                {import.meta.env.DEV
-                                    ? "During development testing, captured facial images may be sent to the backend and AI service. Facial extraction testing does not store an embedding. Controlled registration testing stores your facial embedding in Firebase after additional consent."
-                                    : "Your captured image remains in your browser during the preview stage."
-                                }
+                                During facial recognition testing, a short silent
+                                video will be recorded to capture your facial
+                                movements and liveness challenges.
                             </p>
 
                             <p>
-                                During liveness testing, a short silent video
-                                will be recorded temporarily in your browser
-                                to capture your facial movements. The video
-                                will not be uploaded or permanently stored
-                                during this development stage.
+                                When submitted, the recorded video will be sent
+                                to the backend and AI service for temporary
+                                facial recognition processing. The video will
+                                not be stored in Firebase.
+                            </p>
+
+                            <p>
+                                Facial extraction testing does not store a
+                                facial embedding. Controlled registration
+                                stores your numerical facial embedding in
+                                Firebase after additional consent.
                             </p>
 
                             <label className="face-consent-checkbox">
@@ -261,7 +270,7 @@ export default function FaceRegistration() {
                         <button
                             type="button"
                             className="ua-btn ua-btn-primary"
-                            disabled={!consentGiven}
+                            disabled={!consentGiven || !liveTestEnabled || deleting}
                             onClick={() => setCameraOpen(true)}
                         >
                             <Camera size={18} />
@@ -278,17 +287,16 @@ export default function FaceRegistration() {
 
                             <p>
                                 Test your registered facial profile using
-                                a live facial image. This test does not
+                                a recorded liveness video. This test does not
                                 record attendance or modify your stored
                                 facial profile.
                             </p>
 
                             <p>
-                                During liveness testing, a short silent video
-                                will be recorded temporarily in your browser
-                                to capture your facial movements. The video
-                                will not be uploaded or permanently stored
-                                during this development stage.
+                                The recorded video will be sent to the backend
+                                and AI service to validate your liveness
+                                challenges and facial identity. The video will
+                                not be stored in Firebase.
                             </p>
 
                             <label className="face-consent-checkbox">
@@ -304,8 +312,8 @@ export default function FaceRegistration() {
                                 />
 
                                 <span>
-                                    I agree to process my facial image
-                                    for identity verification testing.
+                                    I agree to record and process my liveness
+                                    video for identity verification testing.
                                 </span>
 
                             </label>

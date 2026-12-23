@@ -8,9 +8,9 @@ import { createLivenessDetector } from "./LivenessDetection.js";
 import { detectHeadMovement } from "./HeadMovementDetection.js";
 
 import {
-    testFaceExtraction,
-    testFaceStorage,
-    testFaceVerification,
+    testLiveFaceExtraction,
+    testLiveFaceStorage,
+    testLiveFaceVerification,
     requestFaceChallenge
 } from "../User and System Management/api.js";
 
@@ -37,7 +37,6 @@ export default function FaceCamera({
     const [faceCount, setFaceCount] = useState(null);
     const [livenessStatus, setLivenessStatus] = useState(null);
     const [headStatus, setHeadStatus] = useState(null);
-    const [capturedImage, setCapturedImage] = useState(null);
     const [submitting, setSubmitting] = useState(false);
     const [extractionResult, setExtractionResult] = useState(null);
     const [storageConsentGiven, setStorageConsentGiven] = useState(false);
@@ -49,13 +48,17 @@ export default function FaceCamera({
 
     const isVerification = mode === "verification";
 
-    const verificationTestEnabled =
+    const liveTestEnabled =
         import.meta.env.DEV &&
+        import.meta.env.VITE_FACE_LIVE_TEST_MODE === "true";
+
+    const verificationTestEnabled =
+        liveTestEnabled &&
         import.meta.env.VITE_FACE_VERIFICATION_TEST_MODE === "true";
-        
+
     const storageTestEnabled =
         !isVerification &&
-        import.meta.env.DEV &&
+        liveTestEnabled &&
         import.meta.env.VITE_FACE_STORAGE_TEST_MODE === "true";
 
     const latestFrameRef = useRef(null);
@@ -69,6 +72,8 @@ export default function FaceCamera({
     const recordingRef = useRef(null);
 
     const evidenceRef = useRef(null);
+
+    const submissionRef = useRef(null);
 
     // Discard previous liveness evidence
     function discardLivenessEvidence(updateStatus = true) {
@@ -121,8 +126,6 @@ export default function FaceCamera({
             serverChallengeRef.current = null;
 
             latestFrameRef.current = null;
-
-            setCapturedImage(null);
 
             setExtractionResult(null);
 
@@ -208,8 +211,6 @@ export default function FaceCamera({
             serverChallengeRef.current = null;
 
             latestFrameRef.current = null;
-
-            setCapturedImage(null);
 
             setLivenessStatus(null);
 
@@ -392,6 +393,14 @@ export default function FaceCamera({
                             "Liveness challenge expired. Please restart."
                         );
 
+                    } else if (
+                        evidenceRef.current ||
+                        recordingRef.current?.stopping
+                    ) {
+
+                        // Preserve the completed recording while awaiting submission
+                        latestFrameRef.current = null;
+
                     } else {
 
                         const validFace =
@@ -493,15 +502,6 @@ export default function FaceCamera({
                                     discardLivenessEvidence();
                                 }
 
-
-                                // Discard captured image if liveness is lost
-                                if (
-                                    !livenessResult.completed ||
-                                    faces.length !== 1
-                                ) {
-
-                                    setCapturedImage(null);
-                                }
                             }
                         }
                     }
@@ -621,6 +621,8 @@ export default function FaceCamera({
 
             cancelled = true;
 
+            submissionRef.current = null;
+
             discardLivenessEvidence(false);
 
             latestFrameRef.current = null;
@@ -640,7 +642,12 @@ export default function FaceCamera({
 
     function restartLiveness() {
 
-        if (submitting || challengeLoading) {
+        if (
+            submitting ||
+            submissionRef.current ||
+            challengeLoading
+        ) {
+
             return;
         }
 
@@ -678,207 +685,196 @@ export default function FaceCamera({
         );
     }
 
+    // Submit the completed liveness recording
+    async function submitLiveFace(testMode) {
 
-    function captureFace() {
-
-        const video = videoRef.current;
-        const latest = latestFrameRef.current;
-
-
-        // Validate the current camera state
         if (
-            !hasRecordedLivenessEvidence() ||
-            !hasActiveServerChallenge() ||
-            !video ||
-            video.readyState < 2 ||
-            !video.videoWidth ||
-            !video.videoHeight ||
-            !latest ||
-            latest.faceCount !== 1 ||
-            !latest.completed ||
-            latest.direction !== "center" ||
-            performance.now() - latest.timestamp > 500
+            !liveTestEnabled ||
+            submitting ||
+            submissionRef.current ||
+            !hasRecordedLivenessEvidence()
         ) {
 
             return;
         }
 
 
-        // Create a temporary canvas
-        const canvas = document.createElement("canvas");
-
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-
-
-        const context = canvas.getContext("2d");
-
-        if (!context) return;
-
-
-        // Capture the current video frame
-        context.drawImage(
-            video,
-            0,
-            0,
-            canvas.width,
-            canvas.height
-        );
-
-
-        // Convert the captured frame into JPEG
-        const image = canvas.toDataURL(
-            "image/jpeg",
-            0.9
-        );
-
-
-        // Store temporarily for local preview
-        setExtractionResult(null);
-        setCapturedImage(image);
-        setStorageConsentGiven(false);
-    }
-
-    // Register facial profile during controlled storage testing
-    async function submitFaceStorage() {
-
+        // Validate registration extraction mode
         if (
-            !hasRecordedLivenessEvidence() ||
-            !hasActiveServerChallenge() ||
-            !storageTestEnabled ||
-            !storageConsentGiven ||
-            !capturedImage ||
-            submitting
+            testMode === "extract-test" &&
+            isVerification
         ) {
+
             return;
         }
+
+
+        // Validate facial storage consent
+        if (
+            testMode === "write-test" &&
+            (
+                !storageTestEnabled ||
+                !storageConsentGiven
+            )
+        ) {
+
+            return;
+        }
+
+
+        // Validate verification configuration
+        if (
+            testMode === "verification" &&
+            (
+                !isVerification ||
+                !verificationTestEnabled
+            )   
+        ) {
+
+            return;
+        }
+
+
+        if (
+            !["extract-test", "write-test", "verification"]
+                .includes(testMode)
+        ) {
+
+            return;
+        }
+
+
+        // Retrieve completed liveness evidence
+        const evidence = evidenceRef.current;
+
+
+        // Prevent concurrent submissions
+        const submission = {};
+
+        submissionRef.current = submission;
+
 
         setSubmitting(true);
+
         setExtractionResult(null);
+
+        setEvidenceStatus("submitted");
+
+
+        // Prevent local reuse of the submitted recording
+        evidenceRef.current = null;
+
+        serverChallengeRef.current = null;
+
+        livenessDetectorRef.current = null;
+
+        latestFrameRef.current = null;
+
+
+        setStorageConsentGiven(false);
+
 
         try {
 
-            // Convert captured JPEG into binary image
-            const imageResponse = await fetch(capturedImage);
+            let result;
 
-            const imageBlob = await imageResponse.blob();
 
-            // Register facial profile
-            const result = await testFaceStorage(imageBlob);
+            // Test facial embedding extraction
+            if (testMode === "extract-test") {
 
+                result = await testLiveFaceExtraction(
+
+                    evidence.videoBlob,
+
+                    evidence.challengeId
+
+                );
+
+
+            // Test facial profile storage
+            } else if (testMode === "write-test") {
+
+                result = await testLiveFaceStorage(
+
+                    evidence.videoBlob,
+
+                    evidence.challengeId
+
+                );
+
+
+            // Test facial verification
+            } else {
+
+                result = await testLiveFaceVerification(
+
+                    evidence.videoBlob,
+
+                    evidence.challengeId
+
+                );
+            }
+
+
+            // Ignore outdated responses
+            if (submissionRef.current !== submission) {
+
+                return;
+            }
+
+
+            // Display server-side result
             setExtractionResult({
-                success: true,
-                message: result.message
+
+                success: result.passed === true,
+
+                message: result.message,
+
+                reasonCode: result.reasonCode,
+
+                similarity: result.similarity,
+
+                threshold: result.threshold
+
             });
 
-            // Notify parent component
-            if (onRegistered) {
-                onRegistered();
+
+            // Update parent only after successful registration
+            if (
+                testMode === "write-test" &&
+                result.passed === true &&
+                result.registered === true
+            ) {
+
+                onRegistered?.();
             }
 
         } catch (error) {
 
+            if (submissionRef.current !== submission) {
+
+                return;
+            }
+
+
             setExtractionResult({
+
                 success: false,
-                message: error.message
+
+                message: error.message,
+
+                reasonCode: error.reasonCode || null
+
             });
 
         } finally {
 
-            setSubmitting(false);
-        }
-    }
+            if (submissionRef.current === submission) {
 
-    // Verify captured facial image
-    async function submitFaceVerification() {
+                submissionRef.current = null;
 
-        if (
-            !hasRecordedLivenessEvidence() ||
-            !hasActiveServerChallenge() ||
-            !isVerification ||
-            !verificationTestEnabled ||
-            !capturedImage ||
-            submitting
-        ) {
-            return;
-        }
-
-        setSubmitting(true);
-        setExtractionResult(null);
-
-        try {
-
-            // Convert captured JPEG into binary data
-            const imageResponse = await fetch(capturedImage);
-
-            const imageBlob = await imageResponse.blob();
-
-            // Send image to verification API
-            const result = await testFaceVerification(imageBlob);
-
-            // Display verification result
-            setExtractionResult({
-                success: result.verified,
-                message: result.message,
-                similarity: result.similarity,
-                threshold: result.threshold
-            });
-
-        } catch (error) {
-
-            setExtractionResult({
-                success: false,
-                message: error.message
-            });
-
-        } finally {
-
-            setSubmitting(false);
-        }
-    }
-
-    // Test facial embedding extraction
-    async function submitFaceExtraction() {
-
-        if (
-            !hasRecordedLivenessEvidence() ||
-            !hasActiveServerChallenge() ||
-            !import.meta.env.DEV ||
-            !capturedImage ||
-            submitting
-        ) {
-            return;
-        }
-
-        setSubmitting(true);
-        setExtractionResult(null);
-
-        try {
-
-            // Convert captured JPEG data URL into a Blob
-            const imageResponse = await fetch(capturedImage);
-
-            const imageBlob = await imageResponse.blob();
-
-            // Submit image to facial extraction API
-            const result = await testFaceExtraction(imageBlob);
-
-            setExtractionResult({
-                success: true,
-                message: result.message ||
-                    "Facial embedding extracted successfully."
-            });
-
-        } catch (error) {
-
-            setExtractionResult({
-                success: false,
-                message: error.message
-            });
-
-        } finally {
-
-            setSubmitting(false);
+                setSubmitting(false);
+            }
         }
     }
 
@@ -895,11 +891,7 @@ export default function FaceCamera({
 
             )}
 
-            <div className={
-                `face-camera-container ${
-                    capturedImage ? "face-camera-captured" : ""
-                }`
-            }>
+            <div className="face-camera-container">
 
                 <video
                     ref={videoRef}
@@ -918,14 +910,6 @@ export default function FaceCamera({
 
                     <div className="face-camera-guide" />
 
-                )}
-
-                {capturedImage && (
-                    <img
-                        className="face-captured-image"
-                        src={capturedImage}
-                        alt="Captured facial image"
-                    />
                 )}
 
             </div>
@@ -1080,6 +1064,57 @@ export default function FaceCamera({
                         }
                     />
 
+                    <ol className="face-detection-status">
+
+                        {serverChallengeRef.current?.challenges.map(
+                            (challenge, index) => {
+
+                                const completed =
+                                    index < livenessStatus.completedChallenges;
+
+                                const current =
+                                    index === livenessStatus.completedChallenges;
+
+                                const instruction =
+                                    challenge === "blink"
+                                        ? "Blink twice"
+                                        : challenge === "left"
+                                            ? "Turn left"
+                                            : "Turn right";
+
+
+                                return (
+
+                                    <li
+                                        key={challenge}
+                                        className={
+                                            completed
+                                                ? "face-detection-success"
+                                                : current
+                                                    ? "face-liveness-instruction"
+                                                    : "ua-muted"
+                                        }
+                                    >
+
+                                        {instruction}
+
+                                        {" — "}
+
+                                        {completed
+                                            ? "Completed"
+                                            : current
+                                                ? "Current challenge"
+                                                : "Pending"
+                                        }
+
+                                    </li>
+
+                                );
+                            }
+                        )}
+
+                    </ol>
+
 
                     {livenessStatus.phase === "waiting" && (
 
@@ -1180,185 +1215,221 @@ export default function FaceCamera({
             )}
 
             
-            {modelReady && !error &&
-                faceCount === 1 &&
-                livenessStatus?.completed && (
+            {evidenceStatus === "ready" && !error && (
 
                 <div className="face-capture-controls">
 
                     <p className="face-detection-success">
-                        Liveness verification completed!
+
+                        All preliminary liveness challenges completed!
+
                     </p>
 
-                    {!capturedImage ? (
+                    <p className="ua-muted">
 
-                        <>
-                            <p>Face forward to capture your image.</p>
+                        Your liveness recording is ready.
+                        Submit the recorded video for server-side
+                        facial recognition validation.
 
-                            <button
-                                type="button"
-                                className="ua-btn ua-btn-primary"
-                                disabled={
-                                    submitting ||
-                                    evidenceStatus !== "ready" ||
-                                    headStatus?.direction !== "center"
-                                }
-                                onClick={captureFace}
-                            >
-                                Capture Face
-                            </button>
-                        </>
+                    </p>
 
-                    ) : (
 
-                        <>
-                            <p className="face-detection-success">
-                                Facial image captured successfully!
-                            </p>
+                    {!isVerification && liveTestEnabled && (
 
-                            <p className="ua-muted">
+                        <button
 
-                                {isVerification
+                            type="button"
 
-                                    ? "Submit your captured facial image to compare it with your registered facial profile. No new facial profile will be stored."
+                            className="ua-btn ua-btn-primary"
 
-                                    : import.meta.env.DEV
+                            disabled={submitting}
 
-                                        ? "You may submit this image for facial extraction testing or controlled registration when enabled."
+                            onClick={() =>
+                                submitLiveFace("extract-test")
+                            }
 
-                                        : "Preview only. Your image has not been uploaded or registered."
-                                }
+                        >
 
-                            </p>
+                            Test Live Facial Extraction
 
-                            {!isVerification && import.meta.env.DEV && (
-
-                                <button
-                                    type="button"
-                                    className="ua-btn ua-btn-primary"
-                                    disabled={submitting}
-                                    onClick={submitFaceExtraction}
-                                >
-                                    {submitting
-                                        ? "Processing Facial Image..."
-                                        : "Test Facial Extraction"
-                                    }
-                                </button>
-
-                            )}
-
-                            {isVerification && verificationTestEnabled && (
-
-                                <button
-                                    type="button"
-                                    className="ua-btn ua-btn-primary"
-                                    disabled={submitting}
-                                    onClick={submitFaceVerification}
-                                >
-
-                                    {submitting
-                                        ? "Verifying Facial Identity..."
-                                        : "Verify Face (Test)"
-                                    }
-
-                                </button>
-
-                            )}
-
-                            {storageTestEnabled && (
-
-                                <div className="face-consent">
-
-                                    <label className="face-consent-checkbox">
-
-                                        <input
-                                            type="checkbox"
-                                            checked={storageConsentGiven}
-                                            disabled={submitting}
-                                            onChange={(event) =>
-                                                setStorageConsentGiven(event.target.checked)
-                                            }
-                                        />
-
-                                        <span>
-                                            I agree to store my facial embedding
-                                            in Firebase for development testing.
-                                        </span>
-
-                                    </label>
-
-                                    <button
-                                        type="button"
-                                        className="ua-btn ua-btn-primary"
-                                        disabled={
-                                            submitting ||
-                                            !storageConsentGiven
-                                        }
-                                        onClick={submitFaceStorage}
-                                    >
-                                        {submitting
-                                            ? "Processing Facial Image..."
-                                            : "Test Face Registration"
-                                        }
-                                    </button>
-
-                                </div>
-
-                            )}
-
-                            {extractionResult && (
-
-                                <p className={
-                                    extractionResult.success
-                                        ? "face-detection-success"
-                                        : "face-detection-warning"
-                                }>
-                                    {extractionResult.message}
-                                </p>
-
-                            )}
-
-                            {isVerification &&
-                                extractionResult &&
-                                typeof extractionResult.similarity === "number" && (
-
-                                <div className="face-detection-status">
-
-                                    <p>
-                                        Similarity Score: {
-                                            extractionResult.similarity.toFixed(4)
-                                        }
-                                    </p>
-
-                                    <p>
-                                        Threshold: {
-                                            extractionResult.threshold
-                                        }
-                                    </p>
-
-                                </div>
-
-                            )}
-
-                            <button
-                                type="button"
-                                className="ua-btn"
-                                disabled={submitting}
-                                onClick={restartLiveness}
-                            >
-                                Retake Photo
-                            </button>
-                        </>
+                        </button>
 
                     )}
 
+
+                    {isVerification && verificationTestEnabled && (
+
+                        <button
+
+                            type="button"
+
+                            className="ua-btn ua-btn-primary"
+
+                            disabled={submitting}
+
+                            onClick={() =>
+                                submitLiveFace("verification")
+                            }
+
+                        >
+
+                            Verify Face (Test)
+
+                        </button>
+
+                    )}
+
+
+                    {storageTestEnabled && (
+
+                        <div className="face-consent">
+
+                            <label className="face-consent-checkbox">
+
+                                <input
+
+                                    type="checkbox"
+
+                                    checked={storageConsentGiven}
+
+                                    disabled={submitting}
+
+                                    onChange={event =>
+                                        setStorageConsentGiven(
+                                            event.target.checked
+                                        )
+                                    }
+
+                                />
+
+                                <span>
+
+                                    I agree to store my facial embedding
+                                    extracted from this liveness video
+                                    in Firebase for development testing.
+
+                                </span>
+
+                            </label>
+
+
+                            <button
+
+                                type="button"
+
+                                className="ua-btn ua-btn-primary"
+
+                                disabled={
+                                    submitting ||
+                                    !storageConsentGiven
+                                }
+
+                                onClick={() =>
+                                    submitLiveFace("write-test")
+                                }
+
+                            >
+
+                                Test Live Face Registration
+
+                            </button>
+
+                        </div>
+
+                    )}
+
+
                     <button
+
                         type="button"
+
                         className="ua-btn"
-                        disabled={submitting}
+
+                        disabled={submitting || challengeLoading}
+
                         onClick={restartLiveness}
+
                     >
+
                         Restart Challenge
+
+                    </button>
+
+                </div>
+
+            )}
+
+
+            {submitting && (
+
+                <p role="status">
+
+                    Validating liveness video and facial identity.
+                    Please wait...
+
+                </p>
+
+            )}
+
+
+            {extractionResult && (
+
+                <div className="face-capture-controls">
+
+                    <p
+                        role={extractionResult.success ? "status" : "alert"}
+                        className={
+                            extractionResult.success
+                                ? "face-detection-success"
+                                : "face-detection-warning"
+                        }
+                    >
+
+                        {extractionResult.message}
+
+                    </p>
+
+
+                    {isVerification &&
+                        typeof extractionResult.similarity === "number" && (
+
+                        <div className="face-detection-status">
+
+                            <p>
+
+                                Similarity Score: {
+                                    extractionResult.similarity.toFixed(4)
+                                }
+
+                            </p>
+
+                            <p>
+
+                                Threshold: {
+                                    extractionResult.threshold
+                                }
+
+                            </p>
+
+                        </div>
+
+                    )}
+
+
+                    <button
+
+                        type="button"
+
+                        className="ua-btn"
+
+                        disabled={submitting || challengeLoading}
+
+                        onClick={restartLiveness}
+
+                    >
+
+                        Start New Challenge
+
                     </button>
 
                 </div>
@@ -1371,6 +1442,7 @@ export default function FaceCamera({
             <button
                 type="button"
                 className="ua-btn"
+                disabled={submitting}
                 onClick={onClose}
             >
                 Close Camera
