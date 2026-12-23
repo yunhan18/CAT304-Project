@@ -248,6 +248,10 @@ export function SessionForm({
             </div>
           ))}
           {!!v.pw && <p>The session password appears in class details when attendance opens.</p>}
+          <label className={v.noRestriction ? "check muted" : "check"}>
+            <input key={String(!!v.noRestriction)} type="checkbox" disabled={!!v.noRestriction} />
+            Require facial verification
+          </label>
           <button disabled={busy || (repeatWeekly && repeatDays.length === 0)}>
             {repeatWeekly ? "Save weekly classes" : "Save class"}
           </button>
