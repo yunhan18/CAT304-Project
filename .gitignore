@@ -6,3 +6,5 @@
 **/*service-account*.json
 *-debug.log
 .firebase/
+/uniattend-ai/.venv-liveness/
+/uniattend-ai/liveness-models/

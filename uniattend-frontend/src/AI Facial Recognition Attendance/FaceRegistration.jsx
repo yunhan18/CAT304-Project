@@ -220,6 +220,14 @@ export default function FaceRegistration() {
                                 }
                             </p>
 
+                            <p>
+                                During liveness testing, a short silent video
+                                will be recorded temporarily in your browser
+                                to capture your facial movements. The video
+                                will not be uploaded or permanently stored
+                                during this development stage.
+                            </p>
+
                             <label className="face-consent-checkbox">
 
                                 <input
@@ -273,6 +281,14 @@ export default function FaceRegistration() {
                                 a live facial image. This test does not
                                 record attendance or modify your stored
                                 facial profile.
+                            </p>
+
+                            <p>
+                                During liveness testing, a short silent video
+                                will be recorded temporarily in your browser
+                                to capture your facial movements. The video
+                                will not be uploaded or permanently stored
+                                during this development stage.
                             </p>
 
                             <label className="face-consent-checkbox">

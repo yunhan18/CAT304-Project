@@ -3,15 +3,27 @@ import os
 import json
 import secrets
 import threading
+import asyncio
 import cv2
 import numpy as np
 
 from fastapi import (
     FastAPI, File, Form, UploadFile,
-    HTTPException, Depends
+    HTTPException, Depends, Request
 )
 from fastapi.security import APIKeyHeader
 from face_recognition import FaceRecognitionEngine
+from starlette.concurrency import run_in_threadpool
+
+from starlette.requests import ClientDisconnect
+
+from liveness_worker_client import (
+    MAX_VIDEO_SIZE,
+    LivenessWorkerError,
+    LivenessWorkerTimeout,
+    validate_challenge_steps,
+    run_liveness_worker
+)
 
 
 # Configuration
@@ -37,6 +49,7 @@ app = FastAPI(
 # Initialize AI engine only once
 engine = FaceRecognitionEngine()
 model_lock = threading.Lock()
+liveness_slot = threading.BoundedSemaphore(1)
 
 
 # Protect internal AI endpoints
@@ -205,3 +218,171 @@ def verify_face(
             status_code=400,
             detail=str(error)
         )
+
+# Endpoint 4: Analyse liveness recording
+@app.post(
+    "/analyze-liveness",
+    dependencies=[Depends(authenticate_service)]
+)
+async def analyze_liveness(
+    request: Request,
+    steps: str = ""
+):
+
+    # Validate the supplied challenge sequence
+    expected_steps = steps.split(",")
+
+    if not validate_challenge_steps(expected_steps):
+
+        raise HTTPException(
+
+            status_code=400,
+
+            detail="Invalid liveness challenge sequence."
+
+        )
+
+    # Only accept WebM video
+    content_type = request.headers.get(
+        "content-type",
+        ""
+    )
+
+    content_type = (
+        content_type.split(";")[0].strip().lower()
+    )
+
+    if content_type != "video/webm":
+
+        raise HTTPException(
+
+            status_code=415,
+
+            detail="Only WebM videos are supported."
+
+        )
+
+    # Limit concurrent analysis requests
+    if not liveness_slot.acquire(blocking=False):
+
+        raise HTTPException(
+
+            status_code=429,
+
+            detail="Liveness analysis is busy. Please try again."
+
+        )
+
+    try:
+
+        video_data = bytearray()
+
+        # Read the video directly into bounded memory
+        try:
+
+            async with asyncio.timeout(10):
+
+                async for chunk in request.stream():
+
+                    if (
+                        len(video_data) + len(chunk)
+                        > MAX_VIDEO_SIZE
+                    ):
+
+                        raise HTTPException(
+
+                            status_code=413,
+
+                            detail="Video exceeds the 5 MB limit."
+
+                        )
+
+                    video_data.extend(chunk)
+
+        except TimeoutError:
+
+            raise HTTPException(
+
+                status_code=408,
+
+                detail="Video upload timed out."
+
+            )
+
+        except ClientDisconnect:
+
+            raise HTTPException(
+
+                status_code=400,
+
+                detail="Video upload interrupted."
+
+            )
+
+        if not video_data:
+
+            raise HTTPException(
+
+                status_code=400,
+
+                detail="Liveness video is required."
+
+            )
+
+        # Preliminary WebM signature validation
+        if not video_data.startswith(
+            b"\x1a\x45\xdf\xa3"
+        ):
+
+            raise HTTPException(
+
+                status_code=400,
+
+                detail="Invalid WebM video."
+
+            )
+
+        # Execute liveness analysis outside the async event loop
+        try:
+
+            result = await run_in_threadpool(
+
+                run_liveness_worker,
+
+                bytes(video_data),
+
+                expected_steps
+
+            )
+
+        except LivenessWorkerTimeout:
+
+            raise HTTPException(
+
+                status_code=503,
+
+                detail="Liveness analysis timed out."
+
+            )
+
+        except LivenessWorkerError:
+
+            raise HTTPException(
+
+                status_code=503,
+
+                detail="Liveness analysis service is unavailable."
+
+            )
+
+        return {
+
+            "success": True,
+
+            **result
+
+        }
+
+    finally:
+
+        liveness_slot.release()
