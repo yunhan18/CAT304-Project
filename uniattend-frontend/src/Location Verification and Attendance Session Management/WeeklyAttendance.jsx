@@ -67,9 +67,15 @@ export default function WeeklyAttendance({ courses, course, sessions, selected, 
   }
 
   function submit(row) {
-    if (row.pw || row.qr) {
-      setEntry({ id: row.id, reviewOnly: false });
-      return;
+
+    if (row.pw || row.qr || row.face) {
+
+        setEntry({
+            id: row.id,
+            reviewOnly: false
+        });
+
+        return;
     }
     run(async () => {
       await submitCheckIn(row);

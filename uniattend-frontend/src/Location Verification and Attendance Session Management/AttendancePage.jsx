@@ -81,6 +81,9 @@ export default function AttendancePage({
               <Badge>
                 {chosen.pw ? "Password required" : "Password off"}
               </Badge>
+              <Badge>
+                {chosen.face ? "Facial verification required" : "Facial verification off"}
+              </Badge>
             </div>
             {Date.now() < Date.parse(`${chosen.date}T${chosen.closes}:00+08:00`) && (
               <div className="actions">

@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { MapPin, ScanLine } from "lucide-react";
 import { Badge, Field } from "../User and System Management/FormElements";
-import { api } from "../User and System Management/api";
+import {
+    api,
+    prepareFaceAttendance,
+    FACE_ATTENDANCE_CONSENT_VERSION
+} from "../User and System Management/api";
 import { gps } from "./location";
+import FaceCamera from "../AI Facial Recognition Attendance/FaceCamera.jsx";
 
 function Scanner({ onScan, onError }) {
   const video = useRef(),
@@ -171,9 +176,28 @@ export function PasswordPanel({ session }) {
   );
 }
 
-export async function submitCheckIn(session, { password, token } = {}) {
-  const location = session.gps ? await gps() : undefined;
-  await api("checkin", { id: session.id, password, token, location });
+export async function submitCheckIn(
+    session,
+    { password, token } = {}
+) {
+
+    if (session.face) {
+
+        throw new Error(
+            "Facial verification is required for this session."
+        );
+    }
+
+    const location = session.gps
+        ? await gps()
+        : undefined;
+
+    await api("checkin", {
+        id: session.id,
+        password,
+        token,
+        location
+    });
 }
 
 export function CheckIn({ s, run, refresh, reviewOnly, busy, onCancel }) {
@@ -181,15 +205,71 @@ export function CheckIn({ s, run, refresh, reviewOnly, busy, onCancel }) {
     [token, setToken] = useState(""),
     [scan, setScan] = useState(false),
     [reason, setReason] = useState("");
+  const [faceConsentGiven, setFaceConsentGiven] = useState(false);
+  const [faceAttempt, setFaceAttempt] = useState(null);
   return (
     <div className="attendance-entry">
-      {!reviewOnly && (
+      {!reviewOnly && !faceAttempt && (
         <form
           onSubmit={(e) => {
+
             e.preventDefault();
+
+            if (
+              busy ||
+              (s.qr && !token) ||
+              (s.face && !faceConsentGiven)
+            ) {
+
+              return;
+            }
+
+            setScan(false);
+
             run(async () => {
-              await submitCheckIn(s, { password, token });
+
+              if (s.face) {
+
+                // Check application facial registration status
+                const status = await api("face/status");
+
+                if (status.applicationRegistered !== true) {
+
+                    throw new Error(
+                        "Please register your face in Account Settings " +
+                        "or request manual review."
+                    );
+                }
+
+                // Obtain location only when required
+                const location = s.gps
+                    ? await gps()
+                    : undefined;
+
+                // Validate preliminary attendance requirements
+                const attempt = await prepareFaceAttendance(
+                    s.id,
+                    {
+                        password,
+                        token,
+                        location
+                    }
+                );
+
+                // Open facial verification camera
+                setFaceAttempt(attempt);
+
+                return;
+              }
+
+              // Existing attendance workflow
+              await submitCheckIn(s, {
+                password,
+                token
+              });
+
               onCancel();
+
               await refresh();
             });
           }}
@@ -248,10 +328,127 @@ export function CheckIn({ s, run, refresh, reviewOnly, busy, onCancel }) {
               when prompted.
             </p>
           )}
-          <button disabled={busy || (!!s.qr && !token)}>Submit attendance</button>
+          {!!s.face && (
+
+            <div className="face-consent">
+
+              <h4>Facial Verification Consent</h4>
+
+              <p>
+                A short silent video will be recorded to verify
+                your identity and complete the liveness challenges.
+              </p>
+
+              <p>
+                The video will be processed temporarily by the
+                facial recognition service and compared with your
+                registered facial profile. Your attendance verification
+                outcome will be recorded.
+              </p>
+
+              <label className="face-consent-checkbox">
+
+                <input
+                  type="checkbox"
+                  checked={faceConsentGiven}
+                  disabled={busy}
+                  onChange={e =>
+                    setFaceConsentGiven(e.target.checked)
+                  }
+                />
+
+                <span>
+                  I agree to facial video processing for this
+                  attendance session.
+                </span>
+
+              </label>
+
+              <p className="ua-muted">
+                If you cannot complete facial verification or do not
+                wish to provide consent, you may request manual review.
+              </p>
+
+            </div>
+          )}
+
+          <button
+            disabled={
+              busy ||
+              (!!s.qr && !token) ||
+              (!!s.face && !faceConsentGiven)
+            }
+          >
+
+            {s.face
+              ? "Continue to Facial Verification"
+              : "Submit attendance"
+            }
+
+          </button>
         </form>
       )}
-      <details open={reviewOnly || undefined}>
+      {faceAttempt && !reviewOnly && (
+
+        <div className="face-consent">
+
+          <h4>Facial Attendance Verification</h4>
+
+          <p>
+            Complete the facial liveness challenges and submit
+            your recording to verify attendance.
+          </p>
+
+          <p className="ua-muted">
+            If the attendance attempt expires, return to the
+            attendance checks and start again.
+          </p>
+
+          <FaceCamera
+
+            key={s.id + ":" + faceAttempt.attemptId}
+
+            mode="attendance"
+
+            attendanceSessionId={s.id}
+
+            attendanceAttemptId={faceAttempt.attemptId}
+
+            attendanceConsentVersion={
+                FACE_ATTENDANCE_CONSENT_VERSION
+            }
+
+            onClose={() => {
+
+                setFaceAttempt(null);
+
+                setFaceConsentGiven(false);
+
+                setToken("");
+
+                setPassword("");
+
+            }}
+
+            onAttendanceRecorded={() => {
+
+                onCancel();
+
+                run(async () => {
+
+                    await refresh();
+
+                });
+
+            }}
+
+          />
+
+        </div>
+
+      )}
+      {!faceAttempt && (
+        <details open={reviewOnly || undefined}>
         <summary>Request manual review</summary>
         <form
           onSubmit={(e) => {
@@ -274,8 +471,20 @@ export function CheckIn({ s, run, refresh, reviewOnly, busy, onCancel }) {
           </Field>
           <button className="secondary" disabled={busy}>Submit request</button>
         </form>
-      </details>
-      <button type="button" className="plain" onClick={onCancel}>Cancel</button>
+        </details>
+      )}
+      {!faceAttempt && (
+
+        <button
+          type="button"
+          className="plain"
+          disabled={busy}
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+
+      )}
     </div>
   );
 }

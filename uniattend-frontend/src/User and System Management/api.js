@@ -935,3 +935,207 @@ export async function deleteApplicationFaceProfile(confirm) {
 
     return result;
 }
+
+export const FACE_ATTENDANCE_CONSENT_VERSION =
+    "face-attendance-v1";
+
+
+// Prepare attendance before facial verification
+export async function prepareFaceAttendance(
+    sessionId,
+    { password, token, location } = {}
+) {
+
+    const result = await api(
+        "checkin-prepare",
+        {
+            id: sessionId,
+            password,
+            token,
+            location
+        }
+    );
+
+    if (
+        result.ok !== true ||
+        result.prepared !== true ||
+        result.faceRequired !== true ||
+        typeof result.attemptId !== "string" ||
+        !result.attemptId ||
+        !Number.isFinite(result.expiresAt)
+    ) {
+
+        throw new Error("Invalid preliminary attendance result.");
+    }
+
+    return result;
+}
+
+// Request session-bound facial attendance challenge
+export async function requestAttendanceFaceChallenge(
+    sessionId,
+    attemptId
+) {
+
+    const result = await api(
+        "face/attendance/challenge",
+        {
+            sessionId,
+            attemptId
+        }
+    );
+
+    if (
+        result.ok !== true ||
+        result.testMode !== false ||
+        result.purpose !== "attendance" ||
+        result.sessionId !== sessionId ||
+        result.attemptId !== attemptId ||
+        typeof result.challengeId !== "string" ||
+        !result.challengeId ||
+        !Array.isArray(result.challenges) ||
+        result.challenges.length !== 3 ||
+        new Set(result.challenges).size !== 3 ||
+        !result.challenges.every(
+            step => ["blink", "left", "right"].includes(step)
+        ) ||
+        !Number.isFinite(result.issuedAt) ||
+        !Number.isFinite(result.expiresAt) ||
+        result.expiresAt <= result.issuedAt ||
+        result.durationSeconds !== 30
+    ) {
+
+        throw new Error("Invalid facial attendance challenge.");
+    }
+
+    return result;
+}
+
+// Verify facial identity and record attendance
+export async function verifyApplicationAttendance(
+    videoBlob,
+    challengeId,
+    sessionId,
+    attemptId,
+    consentVersion
+) {
+
+    if (
+        !(videoBlob instanceof Blob) ||
+        videoBlob.type.split(";")[0] !== "video/webm" ||
+        videoBlob.size === 0 ||
+        videoBlob.size > 5 * 1024 * 1024
+    ) {
+
+        throw new Error("Invalid liveness recording.");
+    }
+
+    if (
+        ![challengeId, sessionId, attemptId].every(
+            value =>
+                typeof value === "string" &&
+                value.trim().length > 0
+        )
+    ) {
+
+        throw new Error("Invalid facial attendance attempt.");
+    }
+
+    if (
+        consentVersion !== FACE_ATTENDANCE_CONSENT_VERSION
+    ) {
+
+        throw new Error("Facial attendance consent is required.");
+    }
+
+    const params = new URLSearchParams({
+
+        challengeId,
+
+        sessionId,
+
+        attemptId,
+
+        consentVersion
+
+    });
+
+    const response = await apiFetch(
+        `face/attendance/verify?${params}`,
+        {
+            method: "POST",
+
+            headers: {
+                "Content-Type": "video/webm",
+                "X-UniAttend": "1"
+            },
+
+            body: videoBlob
+        }
+    );
+
+    let result;
+
+    try {
+
+        result = await response.json();
+
+    } catch {
+
+        throw new Error(
+            "Invalid response from facial attendance service."
+        );
+    }
+
+    if (!response.ok) {
+
+        const error = new Error(
+            result?.error || "Facial attendance verification failed."
+        );
+
+        error.status = response.status;
+
+        error.reasonCode = result?.reasonCode;
+
+        throw error;
+    }
+
+    if (
+        !result ||
+        result.ok !== true ||
+        result.testMode !== false ||
+        typeof result.passed !== "boolean" ||
+        Object.hasOwn(result, "embedding")
+    ) {
+
+        throw new Error("Invalid facial attendance result.");
+    }
+
+    if (
+        result.passed === true &&
+        (
+            result.verified !== true ||
+            result.attendanceRecorded !== true ||
+            result.livenessPassed !== true ||
+            result.identityConsistent !== true
+        )
+    ) {
+
+        throw new Error(
+            "Attendance recording could not be confirmed."
+        );
+    }
+
+    if (
+        result.passed === false &&
+        (
+            result.verified !== false ||
+            result.attendanceRecorded === true
+        )
+    ) {
+
+        throw new Error("Invalid facial verification result.");
+    }
+
+    return result;
+}

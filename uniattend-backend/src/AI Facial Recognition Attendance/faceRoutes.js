@@ -2,11 +2,15 @@
 import express, { Router } from "express";
 
 import {
-    db
+    db,
+    col
 } from "../User and System Management/firebase.js";
 
 import {
-    requireValue
+    requireValue,
+    validId,
+    authorize,
+    seconds
 } from "../Location Verification and Attendance Session Management/attendanceRules.js";
 
 import {
@@ -41,6 +45,11 @@ import {
     createFaceReplayGuard
 } from "./faceReplayGuard.js";
 
+import {
+    faceAttendanceAttemptKey,
+    validatePreparedFaceAttendanceAttempt
+} from "./faceAttendanceAttempt.js";
+
 
 // Initialize router and repository
 export const faceRoutes = Router();
@@ -71,6 +80,8 @@ const LIVE_STORAGE_CONSENT_VERSION = "test-live-storage-v1";
 const LIVE_VERIFICATION_CONSENT_VERSION = "test-live-verify-v1";
 
 const APPLICATION_ENROLLMENT_CONSENT_VERSION = "face-enrollment-v1";
+
+const APPLICATION_ATTENDANCE_CONSENT_VERSION = "face-attendance-v1";
 
 const imageParser = express.raw({
     type: "image/jpeg",
@@ -472,6 +483,166 @@ function respondLiveFailure(
         message: message
 
     });
+}
+
+// Ensure application facial attendance is enabled
+function requireApplicationFaceAttendance(req, res, next) {
+
+    requireValue(
+        process.env.FACE_ATTENDANCE_ENABLED === "true" &&
+            process.env.FACE_DEVELOPMENT_TEST_MODE !== "true",
+        "Facial attendance verification is unavailable.",
+        403
+    );
+
+    next();
+}
+
+// Retrieve the latest attendance and facial profile information
+async function loadFaceAttendanceContext(
+    tx,
+    req,
+    sessionId,
+    attemptId
+) {
+
+    requireValue(
+        process.env.FACE_ATTENDANCE_ENABLED === "true" &&
+            process.env.FACE_DEVELOPMENT_TEST_MODE !== "true",
+        "Facial attendance verification is unavailable.",
+        403
+    );
+
+    const sessionRef = col("sessions").doc(sessionId);
+
+    const attemptRef = db
+        .collection("uniattendFaceAttendanceAttempts")
+        .doc(
+            faceAttendanceAttemptKey(req.uid, sessionId)
+        );
+
+    const faceRef = repository.getFaceProfileReference(
+        req.uid
+    );
+
+    // Read the latest documents
+    const accountDoc = await tx.get(req.profileRef);
+
+    const sessionDoc = await tx.get(sessionRef);
+
+    const attemptDoc = await tx.get(attemptRef);
+
+    const faceDoc = await tx.get(faceRef);
+
+    // Validate the student's account
+    requireValue(
+        accountDoc.exists &&
+            accountDoc.get("role") === "student" &&
+            accountDoc.get("status") === "Active",
+        "Student account is no longer active.",
+        403
+    );
+
+    requireValue(
+        sessionDoc.exists,
+        "Attendance session not found.",
+        404
+    );
+
+    const session = {
+        ...sessionDoc.data(),
+        id: sessionDoc.id
+    };
+
+    const attempt = validatePreparedFaceAttendanceAttempt(
+        attemptDoc.data(),
+        req.uid,
+        sessionId,
+        attemptId,
+        session
+    );
+
+    // Validate current course enrollment
+    const courseDoc = await tx.get(
+        col("courses").doc(validId(session.course))
+    );
+
+    authorize(
+        {
+            ...accountDoc.data(),
+            id: req.uid
+        },
+        courseDoc.exists
+            ? { ...courseDoc.data(), code: courseDoc.id }
+            : null
+    );
+
+    // Validate the student's attendance record
+    const record = session.records.find(
+        r => r.student === req.uid
+    );
+
+    requireValue(
+        record,
+        "Student not on session roster.",
+        403
+    );
+
+    requireValue(
+        ["Not marked", "Absent"].includes(record.status),
+        "Attendance already recorded or pending.",
+        409
+    );
+
+    // Require an actual application facial profile
+    requireValue(
+        faceDoc.exists,
+        "Please register your face before taking facial attendance.",
+        409
+    );
+
+    requireValue(
+        faceDoc.get("consentVersion") ===
+            APPLICATION_ENROLLMENT_CONSENT_VERSION,
+        "Please replace your old testing facial profile.",
+        409
+    );
+
+    return {
+
+        session,
+
+        sessionRef,
+
+        attempt,
+
+        attemptRef,
+
+        faceDoc,
+
+        record
+
+    };
+}
+
+// Bind the challenge to the attendance attempt and profile version
+function getFaceAttendanceChallengePurpose(context) {
+
+    const version = context.faceDoc.updateTime;
+
+    return [
+
+        "attendance",
+
+        context.session.id,
+
+        context.attempt.attemptId,
+
+        version.seconds,
+
+        version.nanoseconds
+
+    ].join(":");
 }
 
 
@@ -1698,4 +1869,298 @@ faceRoutes.post(
 
     }
 
+);
+
+// Endpoint 11: Generate facial attendance challenge
+faceRoutes.post(
+
+    "/api/face/attendance/challenge",
+
+    requireStudent,
+
+    requireApplicationFaceAttendance,
+
+    faceChallengeRateLimiter,
+
+    async (req, res) => {
+
+        requireValue(
+            req.is("application/json"),
+            "JSON request is required.",
+            415
+        );
+
+        const sessionId = validId(req.body?.sessionId);
+
+        const attemptId = validId(req.body?.attemptId);
+
+        // Validate attendance context
+        const context = await db.runTransaction(
+            tx => loadFaceAttendanceContext(
+                tx,
+                req,
+                sessionId,
+                attemptId
+            )
+        );
+
+        // Ensure enough time remains to start the challenge
+        requireValue(
+            context.attempt.expiresAt - seconds() >= 30,
+            "Attendance attempt is expiring. Please try again.",
+            409
+        );
+
+        const purpose =
+            getFaceAttendanceChallengePurpose(context);
+
+        const challenge = createFaceChallenge(
+            req.uid,
+            purpose
+        );
+
+        return res.status(201).json({
+
+            ok: true,
+
+            testMode: false,
+
+            ...challenge,
+
+            purpose: "attendance",
+
+            sessionId,
+
+            attemptId,
+
+            expiresAt: Math.min(
+                challenge.expiresAt,
+                Math.floor(context.attempt.expiresAt * 1000)
+            )
+
+        });
+    }
+);
+
+// Endpoint 12: Verify face and record attendance
+faceRoutes.post(
+
+    "/api/face/attendance/verify",
+
+    requireStudent,
+
+    requireApplicationFaceAttendance,
+
+    (req, res, next) => {
+
+        requireValue(
+            req.query.consentVersion ===
+                APPLICATION_ATTENDANCE_CONSENT_VERSION,
+            "Facial attendance consent is required.",
+            400
+        );
+
+        requireValue(
+            req.is("video/webm"),
+            "Only WebM videos are supported.",
+            415
+        );
+
+        next();
+    },
+
+    faceRateLimiter,
+
+    videoParser,
+
+    async (req, res) => {
+
+        const sessionId = validId(req.query.sessionId);
+
+        const attemptId = validId(req.query.attemptId);
+
+        // Validate preliminary attendance attempt
+        const context = await db.runTransaction(
+            tx => loadFaceAttendanceContext(
+                tx,
+                req,
+                sessionId,
+                attemptId
+            )
+        );
+
+        const purpose =
+            getFaceAttendanceChallengePurpose(context);
+
+        // Validate and consume the liveness challenge
+        const challenge = prepareLiveChallenge(
+            req,
+            res,
+            purpose
+        );
+
+        if (!challenge) {
+
+            return;
+        }
+
+        // Prevent replayed liveness videos
+        if (!validateLiveVideoReplay(req, res)) {
+
+            return;
+        }
+
+        // Retrieve and validate the registered facial embedding
+        const profile = repository.readFaceProfileDocument(
+            context.faceDoc
+        );
+
+        // Perform backend liveness analysis
+        let aiResult;
+
+        try {
+
+            aiResult = await extractLiveEmbedding(
+                req.body,
+                challenge.challenges
+            );
+
+        } catch (error) {
+
+            return respondLiveServiceError(res, error);
+        }
+
+        // Reject unsuccessful liveness validation
+        if (!aiResult.passed) {
+
+            return respondLiveFailure(
+                res,
+                aiResult,
+                "verification",
+                false
+            );
+        }
+
+        // Compare live and registered facial embeddings
+        const comparison = compareFaceEmbeddings(
+            profile.embedding,
+            aiResult.embedding
+        );
+
+        // Do not record attendance when identity does not match
+        if (!comparison.matched) {
+
+            return res.json({
+
+                ok: true,
+
+                testMode: false,
+
+                passed: false,
+
+                verified: false,
+
+                attendanceRecorded: false,
+
+                livenessPassed: true,
+
+                identityConsistent: true,
+
+                reasonCode: comparison.reasonCode,
+
+                message:
+                    "Face does not match the registered profile."
+
+            });
+        }
+
+        // Revalidate and record attendance atomically
+        await db.runTransaction(async tx => {
+
+            const latest = await loadFaceAttendanceContext(
+                tx,
+                req,
+                sessionId,
+                attemptId
+            );
+
+            // Reject deleted or replaced facial profiles
+            requireValue(
+                latest.faceDoc.updateTime.isEqual(
+                    context.faceDoc.updateTime
+                ),
+                "Facial profile has changed. Please try again.",
+                409
+            );
+
+            const now = seconds();
+
+            // Update attendance record
+            latest.record.status = "Present";
+
+            latest.record.reason = "";
+
+            latest.record.review_note = "";
+
+            latest.record.updated = now;
+
+            // Store verification outcome without biometric data
+            latest.record.faceVerification = {
+
+                status: "Verified",
+
+                verifiedAt: now,
+
+                consentVersion:
+                    APPLICATION_ATTENDANCE_CONSENT_VERSION
+
+            };
+
+            // Save the attendance record
+            tx.update(latest.sessionRef, {
+
+                records: latest.session.records
+
+            });
+
+            // Consume preliminary attendance attempt
+            tx.delete(latest.attemptRef);
+
+            // Record attendance action
+            tx.set(col("audit").doc(), {
+
+                actor: req.uid,
+
+                action: "face-checkin",
+
+                target: sessionId,
+
+                created: now
+
+            });
+        });
+
+        return res.json({
+
+            ok: true,
+
+            testMode: false,
+
+            passed: true,
+
+            verified: true,
+
+            attendanceRecorded: true,
+
+            livenessPassed: true,
+
+            identityConsistent: true,
+
+            reasonCode: null,
+
+            message:
+                "Facial verification successful. Attendance recorded."
+
+        });
+    }
 );

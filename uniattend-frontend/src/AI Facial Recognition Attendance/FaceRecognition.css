@@ -388,3 +388,33 @@
     opacity: 0.6;
     cursor: not-allowed;
 }
+
+/* Facial attendance submission button */
+.face-camera .face-attendance-submit {
+    background-color: #2563eb;
+    color: #ffffff;
+    border: 1px solid #2563eb;
+    font-weight: 600;
+    padding: 12px 20px;
+    border-radius: 8px;
+    cursor: pointer;
+    opacity: 1;
+}
+
+.face-camera .face-attendance-submit:hover:not(:disabled) {
+    background-color: #1d4ed8;
+    border-color: #1d4ed8;
+}
+
+.face-camera .face-attendance-submit:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 3px;
+}
+
+.face-camera .face-attendance-submit:disabled {
+    background-color: #dbe3ef;
+    color: #526176;
+    border-color: #dbe3ef;
+    cursor: not-allowed;
+    opacity: 1;
+}

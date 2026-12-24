@@ -81,16 +81,20 @@ export function createFaceRepository(db) {
     }
 
 
-    // Retrieve a registered facial profile
-    async function getFaceProfile(studentId) {
+    // Retrieve the student's facial profile document reference
+    function getFaceProfileReference(studentId) {
 
         validateStudentId(studentId);
 
-        const document = await collection
-            .doc(studentId)
-            .get();
+        return collection.doc(studentId);
+    }
+
+
+    // Validate a retrieved facial profile document
+    function readFaceProfileDocument(document) {
 
         if (!document.exists) {
+
             return null;
         }
 
@@ -99,10 +103,24 @@ export function createFaceRepository(db) {
         validateEmbedding(profile.embedding);
 
         if (profile.model !== MODEL_NAME) {
-            throw new Error("Incompatible facial recognition model.");
+
+            throw new Error(
+                "Incompatible facial recognition model."
+            );
         }
 
         return profile;
+    }
+
+
+    // Retrieve a registered facial profile
+    async function getFaceProfile(studentId) {
+
+        const document = await getFaceProfileReference(
+            studentId
+        ).get();
+
+        return readFaceProfileDocument(document);
     }
 
 
@@ -175,7 +193,11 @@ export function createFaceRepository(db) {
 
         deleteFaceProfile,
 
-        getFaceProfileStatus
+        getFaceProfileStatus,
+
+        getFaceProfileReference,
+
+        readFaceProfileDocument
 
     };
 }

@@ -14,7 +14,10 @@ import {
     requestFaceChallenge,
     requestApplicationFaceChallenge,
     registerApplicationFace,
-    FACE_ENROLLMENT_CONSENT_VERSION
+    FACE_ENROLLMENT_CONSENT_VERSION,
+    requestAttendanceFaceChallenge,
+    verifyApplicationAttendance,
+    FACE_ATTENDANCE_CONSENT_VERSION
 } from "../User and System Management/api.js";
 
 import "./FaceRecognition.css";
@@ -25,10 +28,23 @@ import {
 
 
 export default function FaceCamera({
+
     onClose,
+
     onRegistered,
+
+    onAttendanceRecorded,
+
     mode = "registration",
-    enrollmentConsentVersion = null
+
+    enrollmentConsentVersion = null,
+
+    attendanceConsentVersion = null,
+
+    attendanceSessionId = null,
+
+    attendanceAttemptId = null
+
 }) {
 
     const videoRef = useRef(null);
@@ -54,6 +70,17 @@ export default function FaceCamera({
 
     const isApplicationEnrollment = mode === "enrollment";
 
+    const isApplicationAttendance = mode === "attendance";
+
+    const applicationAttendanceReady =
+        isApplicationAttendance &&
+        attendanceConsentVersion ===
+            FACE_ATTENDANCE_CONSENT_VERSION &&
+            typeof attendanceSessionId === "string" &&
+            attendanceSessionId.length > 0 &&
+            typeof attendanceAttemptId === "string" &&
+            attendanceAttemptId.length > 0;
+
     const applicationEnrollmentReady = 
         isApplicationEnrollment &&
         enrollmentConsentVersion ===
@@ -61,6 +88,7 @@ export default function FaceCamera({
 
     const liveTestEnabled =
         !isApplicationEnrollment &&
+        !isApplicationAttendance &&
         import.meta.env.DEV &&
         import.meta.env.VITE_FACE_LIVE_TEST_MODE === "true";
 
@@ -154,11 +182,30 @@ export default function FaceCamera({
 
                 const requestStartedAt = performance.now();
 
-                const challenge = isApplicationEnrollment
+                let challenge;
 
-                    ? await requestApplicationFaceChallenge()
+                if (isApplicationAttendance) {
 
-                    : await requestFaceChallenge(mode);
+                    if (!applicationAttendanceReady) {
+
+                        throw new Error(
+                            "Facial attendance preparation is required."
+                        );
+                    }
+
+                    challenge = await requestAttendanceFaceChallenge(
+                        attendanceSessionId,
+                        attendanceAttemptId
+                    );
+
+                } else if (isApplicationEnrollment) {
+
+                    challenge = await requestApplicationFaceChallenge();
+
+                } else {
+
+                    challenge = await requestFaceChallenge(mode);
+                }
 
 
                 if (cancelled) return;
@@ -564,6 +611,16 @@ export default function FaceCamera({
 
             try {
 
+                if (
+                    isApplicationAttendance &&
+                    !applicationAttendanceReady
+                ) {
+
+                    throw new Error(
+                        "Facial attendance consent or preparation is missing."
+                    );
+                }
+
                 if (!navigator.mediaDevices?.getUserMedia) {
 
                     throw new Error(
@@ -654,7 +711,12 @@ export default function FaceCamera({
             releaseResources();
         };
 
-    }, [mode]);
+    }, [
+        mode,
+        attendanceSessionId,
+        attendanceAttemptId,
+        attendanceConsentVersion
+    ]);
 
     function restartLiveness() {
 
@@ -714,8 +776,18 @@ export default function FaceCamera({
         }
 
 
-        // Validate application enrollment
-        if (isApplicationEnrollment) {
+        // Validate application attendance
+        if (isApplicationAttendance) {
+
+            if (
+                testMode !== "attendance" ||
+                !applicationAttendanceReady
+            ) {
+
+                return;
+            }
+
+        } else if (isApplicationEnrollment) {
 
             if (
                 testMode !== "enrollment" ||
@@ -802,7 +874,23 @@ export default function FaceCamera({
             let result;
 
 
-            if (testMode === "enrollment") {
+            if (testMode === "attendance") {
+
+                result = await verifyApplicationAttendance(
+
+                    evidence.videoBlob,
+
+                    evidence.challengeId,
+
+                    attendanceSessionId,
+
+                    attendanceAttemptId,
+
+                    attendanceConsentVersion
+
+                );
+
+            } else if (testMode === "enrollment") {
 
                 result = await registerApplicationFace(
 
@@ -875,6 +963,17 @@ export default function FaceCamera({
             ) {
 
                 onRegistered?.();
+            }
+
+            // Notify parent after successful attendance recording
+            if (
+                testMode === "attendance" &&
+                result.passed === true &&
+                result.verified === true &&
+                result.attendanceRecorded === true
+            ) {
+
+                onAttendanceRecorded?.();
             }
 
         } catch (error) {
@@ -1308,6 +1407,26 @@ export default function FaceCamera({
 
                     )}
 
+                    {applicationAttendanceReady && (
+
+                        <button
+
+                            type="button"
+
+                            className="ua-btn ua-btn-primary face-attendance-submit"
+
+                            disabled={submitting || challengeLoading}
+
+                            onClick={() => submitLiveFace("attendance")}
+
+                        >
+
+                            Verify Face and Submit Attendance
+
+                        </button>
+
+                    )}
+
 
                     {(storageTestEnabled || applicationEnrollmentReady) && (
 
@@ -1494,7 +1613,9 @@ export default function FaceCamera({
                 disabled={submitting}
                 onClick={onClose}
             >
-                Close Camera
+                {isApplicationAttendance
+                    ? "Return to Attendance Checks"
+                    : "Close Camera"}
             </button>
 
         </div>

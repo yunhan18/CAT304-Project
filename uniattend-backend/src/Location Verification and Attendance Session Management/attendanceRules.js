@@ -253,12 +253,27 @@ export function validateSession(data, old, c, otherSessions, now = seconds()) {
     opens < closes,
     "Attendance must close after it opens.",
   );
-  requireValue(!data.face, "Facial verification is not implemented");
+  // Validate facial verification configuration
+  const face = data.face === undefined
+    ? (old?.face ?? false)
+    : data.face;
+
+  requireValue(
+    typeof face === "boolean",
+    "Invalid facial verification setting"
+  );
+
+  requireValue(
+    !face ||
+        process.env.FACE_ATTENDANCE_ENABLED === "true",
+    "Facial attendance verification is not enabled.",
+    403
+  );
   for (const k of ["enabled", "qr", "gps", "pw"])
     requireValue([true, false, 0, 1].includes(data[k]), `Invalid ${k} setting`);
   const noRestriction = data.noRestriction ?? false;
   requireValue(typeof noRestriction === "boolean", "Invalid no restriction setting");
-  requireValue(!noRestriction || !(data.qr || data.gps || data.pw), "No restriction cannot be combined with verification checks");
+  requireValue(!noRestriction || !(data.qr || data.gps || data.pw || face), "No restriction cannot be combined with verification checks");
   const qrMode = data.qrMode ?? old?.qrMode ?? "30";
   requireValue(["fixed", "15", "30"].includes(qrMode), "Invalid QR code refresh setting");
   if (old && now >= stamp(old.date, old.start))
@@ -344,6 +359,7 @@ export function validateSession(data, old, c, otherSessions, now = seconds()) {
     qrMode,
     gps: !!data.gps,
     pw: !!data.pw,
+    face,
     lat,
     lon,
     radius,
@@ -362,6 +378,58 @@ export function validateSession(data, old, c, otherSessions, now = seconds()) {
   };
   setAttendanceEnabled(session, !!data.enabled, now);
   return session;
+}
+// Validate attendance requirements without recording attendance
+export function validateCheckInRequirements(
+    s,
+    u,
+    data,
+    now = seconds()
+) {
+
+    role(u, "student");
+
+    const record = s.records.find(
+        r => r.student === u.id
+    );
+
+    requireValue(
+        record,
+        "Student not on session roster",
+        403
+    );
+
+    requireValue(
+        ["Not marked", "Absent"].includes(record.status),
+        "Attendance already recorded or pending",
+        409
+    );
+
+    requireValue(
+        active(s, now),
+        "Attendance is closed or outside class time",
+        409
+    );
+
+    if (s.pw) {
+
+        requireValue(
+            verifyPassword(data.password, s.password_hash),
+            "Incorrect session password"
+        );
+    }
+
+    if (s.qr) {
+
+        verifyQr(s, data.token, now);
+    }
+
+    if (s.gps) {
+
+        verifyGps(s, data.location, now);
+    }
+
+    return record;
 }
 export function applyAttendance(s, u, path, data, now = seconds()) {
   const isRecord = path === "record";
@@ -392,18 +460,16 @@ export function applyAttendance(s, u, path, data, now = seconds()) {
       r.reason = text(data.reason, 5, 1000, "Reason");
       r.status = "Pending Review";
     } else {
+
+      // Prevent ordinary check-in for face-required sessions
       requireValue(
-        active(s, now),
-        "Attendance is closed or outside class time",
-        409,
+        !s.face,
+        "This attendance session requires facial verification.",
+        409
       );
-      if (s.pw)
-        requireValue(
-          verifyPassword(data.password, s.password_hash),
-          "Incorrect session password",
-        );
-      if (s.qr) verifyQr(s, data.token, now);
-      if (s.gps) verifyGps(s, data.location, now);
+
+      validateCheckInRequirements(s, u, data, now);
+
       r.status = "Present";
       r.reason = "";
     }

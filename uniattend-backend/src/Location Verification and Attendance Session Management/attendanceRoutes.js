@@ -6,10 +6,16 @@ import { notifyStudents } from "../System Dashboard and Lecturer Dashboard/notif
 import {
     requireValue, seconds, id, validId, text, stamp, authorize, role,
     active, hashPassword, rotateSecret, makeQr, validateSession, weeklyDates, lecturerForDate,
-    applyAttendance, setAttendanceEnabled,
+    applyAttendance, setAttendanceEnabled, validateCheckInRequirements
 } from "./attendanceRules.js";
 
 import { checkSemester } from "./scheduleRequests.js";
+
+import {
+    FACE_ATTENDANCE_ATTEMPT_TTL_SECONDS,
+    faceAttendanceAttemptKey,
+    getFaceAttendanceSessionRevision
+} from "../AI Facial Recognition Attendance/faceAttendanceAttempt.js";
 
 export const attendanceRoutes = Router();
 const passwordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -55,6 +61,7 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
                 "qr",
                 "session-password",
                 "checkin",
+                "checkin-prepare",
                 "review",
                 "record",
                 "announcement",
@@ -63,7 +70,13 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
             "Endpoint not found",
             404,
         );
-        if (action === "checkin") await attempt(req.uid, validId(data.id));
+        if (
+            action === "checkin" ||
+            action === "checkin-prepare"
+        ) {
+
+            await attempt(req.uid, validId(data.id));
+        }
         const result = await db.runTransaction(async (tx) => {
             // Profiles and course authorization are reread in the same transaction as writes.
             const ud = await tx.get(req.profileRef);
@@ -217,8 +230,69 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
                     s.qr_secret = rotateSecret();
                     write = () => tx.set(ref, s);
                 }
+            } else if (action === "checkin-prepare") {
+                role(u, "student");
+                requireValue(u.status === "Active", "Account is inactive.", 403);
+                requireValue(process.env.FACE_ATTENDANCE_ENABLED === "true", "Facial attendance verification is not enabled.", 403);
+                requireValue(s.face === true, "This session does not require facial verification.",409);
+
+                const now = seconds();
+                // Validate all existing attendance requirements
+                validateCheckInRequirements(s, u, data, now);
+
+                // Generate temporary attendance attempt
+                const attemptId = id();
+
+                const expiresAt =
+                    now + FACE_ATTENDANCE_ATTEMPT_TTL_SECONDS;
+
+                const attemptRef = db
+                    .collection("uniattendFaceAttendanceAttempts")
+                    .doc(
+                        faceAttendanceAttemptKey(u.id, s.id)
+                    );
+
+                const preparedAttempt = {
+
+                    attemptId: attemptId,
+
+                    studentId: u.id,
+
+                    sessionId: s.id,
+
+                    sessionRevision:
+                        getFaceAttendanceSessionRevision(s),
+
+                    createdAt: now,
+
+                    expiresAt: expiresAt,
+
+                    state: "prepared"
+                };
+
+                output = {
+
+                    ok: true,
+
+                    prepared: true,
+
+                    attemptId: attemptId,
+
+                    expiresAt: expiresAt,
+
+                    faceRequired: true
+                };
+
+                // Store validation result without recording attendance
+                write = () => tx.set(
+                    attemptRef,
+                    preparedAttempt
+                );
+
             } else {
+
                 applyAttendance(s, u, action, data);
+
                 write = () => tx.set(ref, s);
             }
             // No reads occur after this point (Firestore transaction requirement).

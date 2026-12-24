@@ -46,6 +46,7 @@ export function SessionForm({
           qrMode: "30",
           gps: false,
           pw: false,
+          face: false,
           lat: "",
           lon: "",
           radius: 100,
@@ -57,7 +58,7 @@ export function SessionForm({
       [key]: value,
       ...(key === "start" && previous.opens === previous.start ? { opens: value } : {}),
       ...(key === "end" && previous.closes === previous.end ? { closes: value } : {}),
-      ...(key === "noRestriction" && value ? { qr: false, gps: false, pw: false } : {}),
+      ...(key === "noRestriction" && value ? { qr: false, gps: false, pw: false, face: false } : {}),
     }));
   }
   const classStarted = !!existing &&
@@ -249,7 +250,7 @@ export function SessionForm({
           ))}
           {!!v.pw && <p>The session password appears in class details when attendance opens.</p>}
           <label className={v.noRestriction ? "check muted" : "check"}>
-            <input key={String(!!v.noRestriction)} type="checkbox" disabled={!!v.noRestriction} />
+            <input type="checkbox" checked={!!v.face} disabled={!!v.noRestriction} onChange={(e) => set("face", e.target.checked)} />
             Require facial verification
           </label>
           <button disabled={busy || (repeatWeekly && repeatDays.length === 0)}>
