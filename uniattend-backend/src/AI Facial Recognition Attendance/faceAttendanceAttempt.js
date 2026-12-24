@@ -10,6 +10,14 @@ import {
 // Preliminary attendance validity period
 export const FACE_ATTENDANCE_ATTEMPT_TTL_SECONDS = 120;
 
+const CLEANUP_INTERVAL_SECONDS = 60;
+
+const CLEANUP_BATCH_SIZE = 50;
+
+let nextCleanupAt = 0;
+
+let cleanupRunning = false;
+
 
 // Generate a unique document key for each student and session
 export function faceAttendanceAttemptKey(
@@ -137,4 +145,88 @@ export function validatePreparedFaceAttendanceAttempt(
     );
 
     return attempt;
+}
+
+// Delete expired preliminary attendance attempts
+async function cleanupExpiredFaceAttendanceAttempts(db) {
+
+    const now = seconds();
+
+    const snapshot = await db
+        .collection("uniattendFaceAttendanceAttempts")
+        .where("expiresAt", "<=", now)
+        .limit(CLEANUP_BATCH_SIZE)
+        .get();
+
+    if (snapshot.empty) {
+
+        return 0;
+    }
+
+    return db.runTransaction(async tx => {
+
+        // Re-read documents to avoid deleting replaced attempts
+        const documents = await tx.getAll(
+            ...snapshot.docs.map(document => document.ref)
+        );
+
+        let deleted = 0;
+
+        for (const document of documents) {
+
+            if (!document.exists) {
+
+                continue;
+            }
+
+            const expiresAt = document.get("expiresAt");
+
+            if (
+                Number.isFinite(expiresAt) &&
+                expiresAt <= now
+            ) {
+
+                tx.delete(document.ref);
+
+                deleted++;
+            }
+        }
+
+        return deleted;
+    });
+}
+
+// Schedule bounded cleanup without delaying attendance requests
+export function scheduleFaceAttendanceAttemptCleanup(db) {
+
+    const now = seconds();
+
+    if (
+        cleanupRunning ||
+        now < nextCleanupAt
+    ) {
+
+        return;
+    }
+
+    cleanupRunning = true;
+
+    nextCleanupAt = now + CLEANUP_INTERVAL_SECONDS;
+
+    void cleanupExpiredFaceAttendanceAttempts(db)
+
+        .catch(error => {
+
+            console.warn(
+                "Facial attendance attempt cleanup failed:",
+                error.code || error.name
+            );
+
+        })
+
+        .finally(() => {
+
+            cleanupRunning = false;
+
+        });
 }

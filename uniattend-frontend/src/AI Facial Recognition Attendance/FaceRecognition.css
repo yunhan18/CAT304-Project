@@ -418,3 +418,30 @@
     cursor: not-allowed;
     opacity: 1;
 }
+
+/* Facial verification result in lecturer attendance roster */
+.attendance-face-result {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    margin-top: 8px;
+}
+
+.attendance-face-verified {
+    color: #15803d;
+    background-color: #dcfce7;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.attendance-face-unverified {
+    color: #b91c1c;
+    background-color: #fee2e2;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+}

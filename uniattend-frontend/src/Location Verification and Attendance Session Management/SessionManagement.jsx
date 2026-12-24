@@ -268,6 +268,10 @@ export function RecordRow({ r, s, run, refresh }) {
     [note, setNote] = useState("");
   const status = draftStatus ?? r.status;
   const canSave = correctionStatuses.includes(status);
+  const faceResult = r.faceVerification;
+  const faceResultTime =
+    faceResult?.verifiedAt ??
+    faceResult?.attemptedAt;
   return (
     <tr>
       <td>
@@ -275,9 +279,55 @@ export function RecordRow({ r, s, run, refresh }) {
         <small>{r.student}</small>
       </td>
       <td>
+
         <Badge>{r.status}</Badge>
+
+        {(s.face || faceResult) && (
+
+          <div className="attendance-face-result">
+
+            {faceResult?.status === "Verified" ? (
+
+                <span className="attendance-face-verified">
+                    Face verified
+                </span>
+
+            ) : faceResult?.status === "Not verified" ? (
+
+                <span className="attendance-face-unverified">
+                    Face verification unsuccessful
+                </span>
+
+            ) : (
+
+                <small>
+                    Facial verification not recorded
+                </small>
+
+            )}
+
+            {Number.isFinite(faceResultTime) && (
+
+                <small>
+
+                    {new Date(
+                        faceResultTime * 1000
+                    ).toLocaleString("en-MY", {
+                        timeZone: "Asia/Kuala_Lumpur"
+                    })}
+
+                </small>
+
+            )}
+
+          </div>
+
+        )}
+
         {r.reason && <p>{r.reason}</p>}
+
         {r.review_note && <small>{r.review_note}</small>}
+
       </td>
       <td>
         <form

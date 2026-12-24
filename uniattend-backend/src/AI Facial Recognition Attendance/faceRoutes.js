@@ -645,6 +645,53 @@ function getFaceAttendanceChallengePurpose(context) {
     ].join(":");
 }
 
+// Record unsuccessful facial verification without changing attendance
+async function recordFailedFaceAttendance(
+    req,
+    sessionId,
+    attemptId,
+    originalContext,
+    reasonCode
+) {
+
+    await db.runTransaction(async tx => {
+
+        const latest = await loadFaceAttendanceContext(
+            tx,
+            req,
+            sessionId,
+            attemptId
+        );
+
+        requireValue(
+            latest.faceDoc.updateTime.isEqual(
+                originalContext.faceDoc.updateTime
+            ),
+            "Facial profile has changed. Please try again.",
+            409
+        );
+
+        latest.record.faceVerification = {
+
+            status: "Not verified",
+
+            attemptedAt: seconds(),
+
+            reasonCode: reasonCode,
+
+            consentVersion:
+                APPLICATION_ATTENDANCE_CONSENT_VERSION
+
+        };
+
+        tx.update(latest.sessionRef, {
+
+            records: latest.session.records
+
+        });
+    });
+}
+
 
 // Endpoint 1: Check facial registration status
 faceRoutes.get(
@@ -2033,6 +2080,16 @@ faceRoutes.post(
         // Reject unsuccessful liveness validation
         if (!aiResult.passed) {
 
+            await recordFailedFaceAttendance(
+                req,
+                sessionId,
+                attemptId,
+                context,
+                aiResult.reasonCode === "IDENTITY_INCONSISTENT"
+                    ? "IDENTITY_INCONSISTENT"
+                    : "LIVENESS_FAILED"
+            );
+
             return respondLiveFailure(
                 res,
                 aiResult,
@@ -2049,6 +2106,13 @@ faceRoutes.post(
 
         // Do not record attendance when identity does not match
         if (!comparison.matched) {
+            await recordFailedFaceAttendance(
+                req,
+                sessionId,
+                attemptId,
+                context,
+                "FACE_MISMATCH"
+            );
 
             return res.json({
 

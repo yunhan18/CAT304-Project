@@ -14,7 +14,8 @@ import { checkSemester } from "./scheduleRequests.js";
 import {
     FACE_ATTENDANCE_ATTEMPT_TTL_SECONDS,
     faceAttendanceAttemptKey,
-    getFaceAttendanceSessionRevision
+    getFaceAttendanceSessionRevision,
+    scheduleFaceAttendanceAttemptCleanup
 } from "../AI Facial Recognition Attendance/faceAttendanceAttempt.js";
 
 export const attendanceRoutes = Router();
@@ -313,6 +314,11 @@ attendanceRoutes.post("/api/:action", async (req, res, next) => {
             } catch (error) {
                 console.warn("UniAttend could not deliver a push notification:", error.code || error.name);
             }
+        }
+        // Clean up expired facial attendance attempts
+        if (action === "checkin-prepare") {
+
+            scheduleFaceAttendanceAttemptCleanup(db);
         }
         res.json(result.output);
     } catch (e) {

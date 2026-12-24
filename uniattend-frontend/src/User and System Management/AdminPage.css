@@ -500,3 +500,67 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* Facial registration status badges */
+.admin-face-status {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.admin-face-status.registered {
+    background-color: #dcfce7;
+    color: #166534;
+}
+
+.admin-face-status.not-registered {
+    background-color: #e2e8f0;
+    color: #475569;
+}
+
+.admin-face-status.legacy {
+    background-color: #fef3c7;
+    color: #92400e;
+}
+
+/* Administrator facial profile reset confirmation */
+.admin-face-reset-panel {
+    border: 1px solid #f87171;
+    border-radius: 10px;
+    padding: 18px;
+    margin: 16px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.admin-face-reset-panel textarea {
+    width: 100%;
+    min-height: 90px;
+    resize: vertical;
+}
+
+.uni-admin .admin-face-reset-button {
+    background-color: #dc2626;
+    color: #ffffff;
+    border: 1px solid #dc2626;
+}
+
+.uni-admin .admin-face-reset-button:hover:not(:disabled) {
+    background-color: #b91c1c;
+    border-color: #b91c1c;
+}
+
+.uni-admin .admin-face-reset-button:focus-visible {
+    outline: 2px solid #dc2626;
+    outline-offset: 3px;
+}
+
+.uni-admin .admin-face-reset-button:disabled {
+    background-color: #e2e8f0;
+    border-color: #cbd5e1;
+    color: #475569;
+    cursor: not-allowed;
+}

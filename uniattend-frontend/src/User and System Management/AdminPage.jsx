@@ -6,8 +6,9 @@ import AdminCourse from "./AdminCourse";
 import AdminClass from "./AdminClass";
 import AdminEnrollment from "./AdminEnrollment";
 import "./AdminPage.css";
+import AdminFaceProfiles from "./AdminFaceProfiles";
 
-const pages = ["Overview", "Accounts", "Courses", "Classes", "Enrollments"];
+const pages = ["Overview", "Accounts", "Courses", "Classes", "Enrollments", "Facial Profiles"];
 
 const metrics = [
     { key: "students", label: "Student profiles", Icon: GraduationCap },
@@ -20,6 +21,7 @@ const number = new Intl.NumberFormat("en-MY");
 export default function AdminPage({ user, theme, clock, appearance, busy, onLogout, notice }) {
     const [page, setPage] = useState("Overview");
     const [management, setManagement] = useState(null);
+    const [faceProfiles, setFaceProfiles] = useState([]);
     const [saving, setSaving] = useState(false);
     const [request, setRequest] = useState(0); // bumped to re-fetch the current page
     const [summary, setSummary] = useState(null);
@@ -31,21 +33,74 @@ export default function AdminPage({ user, theme, clock, appearance, busy, onLogo
 
     // Load the overview counts or the management data for the current page.
     // `active` drops responses that arrive after the page changed or the component unmounted.
+    // Load data for the current administrator page
     useEffect(() => {
+
         let active = true;
+
         const isOverview = page === "Overview";
 
-        api(isOverview ? "admin/overview" : "admin/manage").then((data) => {
+        const isFaceProfiles = page === "Facial Profiles";
+
+        const endpoint = isOverview
+
+            ? "admin/overview"
+
+            : isFaceProfiles
+
+                ? "admin/face-profiles"
+
+                : "admin/manage";
+
+
+        api(endpoint).then(data => {
+
             if (!active) return;
-            if (isOverview) setSummary(data);
-            else setManagement(data);
-        }).catch((failure) => {
-            if (active) setError(failure.message);
+
+            if (isOverview) {
+
+                setSummary(data);
+
+            } else if (isFaceProfiles) {
+
+                if (
+                    data.ok !== true ||
+                    !Array.isArray(data.students)
+                ) {
+
+                    throw new Error(
+                        "Invalid facial registration status response."
+                    );
+                }
+
+                setFaceProfiles(data.students);
+
+            } else {
+
+                setManagement(data);
+            }
+
+        }).catch(failure => {
+
+            if (active) {
+
+                setError(failure.message);
+            }
+
         }).finally(() => {
-            if (active) setLoading(false);
+
+            if (active) {
+
+                setLoading(false);
+            }
         });
 
-        return () => { active = false; };
+
+        return () => {
+
+            active = false;
+        };
+
     }, [page, request]);
 
     // Begin the wipe animation just before the five-second toast is removed.
@@ -121,13 +176,33 @@ export default function AdminPage({ user, theme, clock, appearance, busy, onLogo
                 {error && <p role="alert" className="notice">{error}</p>}
                 {toast && <div key={toast.id} role="status" className={`admin-toast${toastLeaving ? " is-leaving" : ""}`}>{toast.text}</div>}
                 {!overview && loading && <p role="status">Loading…</p>}
-                {!overview && !loading && management && (
+                {!overview &&
+                    page !== "Facial Profiles" &&
+                    !loading &&
+                    management && (
                     <>
                         {page === "Accounts" && <AdminMain accounts={management.accounts} userId={user.id} busy={saving} save={save} />}
                         {page === "Courses" && <AdminCourse {...management} busy={saving} save={save} />}
                         {page === "Classes" && <AdminClass {...management} busy={saving} save={save} />}
                         {page === "Enrollments" && <AdminEnrollment {...management} busy={saving} save={save} />}
                     </>
+                )}
+                {page === "Facial Profiles" &&
+                    !loading &&
+                    !error && (
+
+                        <AdminFaceProfiles
+
+                            students={faceProfiles}
+
+                            onRefresh={refresh}
+
+                            busy={saving}
+
+                            save={save}
+
+                        />
+
                 )}
                 {overview && <>
                     <section className="overview-welcome">

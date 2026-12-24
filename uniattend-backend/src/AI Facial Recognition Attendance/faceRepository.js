@@ -182,6 +182,26 @@ export function createFaceRepository(db) {
         };
     }
 
+    // Retrieve facial registration metadata without loading embeddings
+    async function listFaceProfileStatuses() {
+
+        const snapshot = await collection
+            .select("consentVersion")
+            .get();
+
+        return new Map(
+
+            snapshot.docs.map(document => [
+
+                document.id,
+
+                document.get("consentVersion") ?? null
+
+            ])
+
+        );
+    }
+
 
     return {
 
@@ -197,7 +217,9 @@ export function createFaceRepository(db) {
 
         getFaceProfileReference,
 
-        readFaceProfileDocument
+        readFaceProfileDocument,
+
+        listFaceProfileStatuses
 
     };
 }

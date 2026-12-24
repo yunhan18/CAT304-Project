@@ -9,7 +9,16 @@ import {
     checkSemester, classCanMove, moveClass, proposedClass, requestDates, reviewScheduleRequest,
 } from "../Location Verification and Attendance Session Management/scheduleRequests.js";
 
+import {
+    createFaceRepository
+} from "../AI Facial Recognition Attendance/faceRepository.js";
+
 export const adminRoutes = Router();
+
+const faceRepository = createFaceRepository(db);
+
+const APPLICATION_FACE_CONSENT_VERSION =
+    "face-enrollment-v1";
 
 // ---------- Helpers ----------
 
@@ -227,6 +236,178 @@ adminRoutes.get("/api/admin/manage", async (req, res) => {
 });
 
 // ---------- Accounts ----------
+
+// Retrieve student facial registration status
+adminRoutes.get(
+    "/api/admin/face-profiles",
+
+    async (req, res) => {
+
+        res.set("Cache-Control", "no-store");
+
+        const [students, faceStatuses] = await Promise.all([
+
+            col("users")
+                .where("role", "==", "student")
+                .select("name", "idNumber", "status")
+                .get(),
+
+            faceRepository.listFaceProfileStatuses()
+
+        ]);
+
+        const profiles = students.docs.map(document => {
+
+            const student = document.data();
+
+            let faceStatus = "not-registered";
+
+            if (faceStatuses.has(document.id)) {
+
+                faceStatus =
+                    faceStatuses.get(document.id) ===
+                        APPLICATION_FACE_CONSENT_VERSION
+
+                        ? "registered"
+
+                        : "legacy";
+            }
+
+            return {
+
+                id: document.id,
+
+                name: student.name || "",
+
+                idNumber: student.idNumber || "",
+
+                accountStatus: student.status ?? "Active",
+
+                faceStatus: faceStatus
+
+            };
+        });
+
+        profiles.sort(
+            (a, b) => a.name.localeCompare(b.name)
+        );
+
+        return res.json({
+
+            ok: true,
+
+            students: profiles
+
+        });
+    }
+);
+
+// Reset a student's registered facial profile
+adminRoutes.post(
+
+    "/api/admin/face-profile-reset",
+
+    async (req, res) => {
+
+        res.set("Cache-Control", "no-store");
+
+        requireValue(
+            req.is("application/json"),
+            "JSON request is required.",
+            415
+        );
+
+        const body = req.body ?? {};
+
+        const uid = validId(body.uid);
+
+        // Validate explicit reset confirmation
+        requireValue(
+            body.confirm === true,
+            "Facial profile reset must be confirmed.",
+            400
+        );
+
+        // Validate reset reason
+        const reason = text(
+            body.reason,
+            5,
+            500,
+            "Reset reason"
+        );
+
+        // Prevent targeting the administrator's own account
+        requireValue(
+            uid !== req.uid,
+            "You cannot reset your own account through this function.",
+            403
+        );
+
+        // Prevent resetting accounts with administrator privileges
+        const account = await auth.getUser(uid);
+
+        requireValue(
+            account.customClaims?.admin !== true,
+            "Administrator profiles cannot be reset here.",
+            403
+        );
+
+        const studentRef = col("users").doc(uid);
+
+        const faceRef =
+            faceRepository.getFaceProfileReference(uid);
+
+        // Delete the facial profile and record the audit action
+        await db.runTransaction(async tx => {
+
+            const student = await tx.get(studentRef);
+
+            const profile = await tx.get(faceRef);
+
+            requireValue(
+                student.exists &&
+                    student.get("role") === "student",
+                "Student account not found.",
+                404
+            );
+
+            requireValue(
+                profile.exists,
+                "The student has no registered facial profile.",
+                409
+            );
+
+            // Remove only the facial profile
+            tx.delete(faceRef);
+
+            // Record administrator reset action
+            tx.set(col("audit").doc(), {
+
+                actor: req.uid,
+
+                action: "admin-face-profile-reset",
+
+                target: uid,
+
+                reason: reason,
+
+                created: seconds()
+
+            });
+        });
+
+        return res.json({
+
+            ok: true,
+
+            reset: true,
+
+            message:
+                "Facial profile reset successfully."
+
+        });
+    }
+);
 
 // Suspends or re-activates a student/lecturer. Admins cannot be changed here.
 adminRoutes.post("/api/admin/account-status", async (req, res) => {
