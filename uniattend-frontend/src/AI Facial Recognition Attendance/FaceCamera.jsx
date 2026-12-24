@@ -11,7 +11,10 @@ import {
     testLiveFaceExtraction,
     testLiveFaceStorage,
     testLiveFaceVerification,
-    requestFaceChallenge
+    requestFaceChallenge,
+    requestApplicationFaceChallenge,
+    registerApplicationFace,
+    FACE_ENROLLMENT_CONSENT_VERSION
 } from "../User and System Management/api.js";
 
 import "./FaceRecognition.css";
@@ -24,7 +27,8 @@ import {
 export default function FaceCamera({
     onClose,
     onRegistered,
-    mode = "registration"
+    mode = "registration",
+    enrollmentConsentVersion = null
 }) {
 
     const videoRef = useRef(null);
@@ -48,7 +52,15 @@ export default function FaceCamera({
 
     const isVerification = mode === "verification";
 
+    const isApplicationEnrollment = mode === "enrollment";
+
+    const applicationEnrollmentReady = 
+        isApplicationEnrollment &&
+        enrollmentConsentVersion ===
+            FACE_ENROLLMENT_CONSENT_VERSION;
+
     const liveTestEnabled =
+        !isApplicationEnrollment &&
         import.meta.env.DEV &&
         import.meta.env.VITE_FACE_LIVE_TEST_MODE === "true";
 
@@ -142,7 +154,11 @@ export default function FaceCamera({
 
                 const requestStartedAt = performance.now();
 
-                const challenge = await requestFaceChallenge(mode);
+                const challenge = isApplicationEnrollment
+
+                    ? await requestApplicationFaceChallenge()
+
+                    : await requestFaceChallenge(mode);
 
 
                 if (cancelled) return;
@@ -689,7 +705,6 @@ export default function FaceCamera({
     async function submitLiveFace(testMode) {
 
         if (
-            !liveTestEnabled ||
             submitting ||
             submissionRef.current ||
             !hasRecordedLivenessEvidence()
@@ -699,57 +714,65 @@ export default function FaceCamera({
         }
 
 
-        // Validate registration extraction mode
-        if (
-            testMode === "extract-test" &&
-            isVerification
-        ) {
+        // Validate application enrollment
+        if (isApplicationEnrollment) {
 
-            return;
-        }
-
-
-        // Validate facial storage consent
-        if (
-            testMode === "write-test" &&
-            (
-                !storageTestEnabled ||
+            if (
+                testMode !== "enrollment" ||
+                !applicationEnrollmentReady ||
                 !storageConsentGiven
-            )
-        ) {
+            ) {
 
-            return;
+                return;
+            }
+
+        } else {
+
+            // Validate development testing modes
+            if (!liveTestEnabled) return;
+
+
+            if (
+                testMode === "extract-test" &&
+                isVerification
+            ) {
+
+                return;
+            }
+
+
+            if (
+                testMode === "write-test" &&
+                (!storageTestEnabled || !storageConsentGiven)
+            ) {
+
+                return;
+            }
+
+
+            if (
+                testMode === "verification" &&
+                (!isVerification || !verificationTestEnabled)
+            ) {
+
+                return;
+            }
+
+
+            if (
+                !["extract-test", "write-test", "verification"]
+                    .includes(testMode)
+            ) {
+
+                return;
+            }
         }
 
 
-        // Validate verification configuration
-        if (
-            testMode === "verification" &&
-            (
-                !isVerification ||
-                !verificationTestEnabled
-            )   
-        ) {
-
-            return;
-        }
-
-
-        if (
-            !["extract-test", "write-test", "verification"]
-                .includes(testMode)
-        ) {
-
-            return;
-        }
-
-
-        // Retrieve completed liveness evidence
         const evidence = evidenceRef.current;
 
-
-        // Prevent concurrent submissions
         const submission = {};
+
 
         submissionRef.current = submission;
 
@@ -761,7 +784,7 @@ export default function FaceCamera({
         setEvidenceStatus("submitted");
 
 
-        // Prevent local reuse of the submitted recording
+        // Prevent local reuse of submitted evidence
         evidenceRef.current = null;
 
         serverChallengeRef.current = null;
@@ -779,8 +802,19 @@ export default function FaceCamera({
             let result;
 
 
-            // Test facial embedding extraction
-            if (testMode === "extract-test") {
+            if (testMode === "enrollment") {
+
+                result = await registerApplicationFace(
+
+                    evidence.videoBlob,
+
+                    evidence.challengeId,
+
+                    enrollmentConsentVersion
+
+                );
+
+            } else if (testMode === "extract-test") {
 
                 result = await testLiveFaceExtraction(
 
@@ -790,8 +824,6 @@ export default function FaceCamera({
 
                 );
 
-
-            // Test facial profile storage
             } else if (testMode === "write-test") {
 
                 result = await testLiveFaceStorage(
@@ -802,8 +834,6 @@ export default function FaceCamera({
 
                 );
 
-
-            // Test facial verification
             } else {
 
                 result = await testLiveFaceVerification(
@@ -816,14 +846,12 @@ export default function FaceCamera({
             }
 
 
-            // Ignore outdated responses
             if (submissionRef.current !== submission) {
 
                 return;
             }
 
 
-            // Display server-side result
             setExtractionResult({
 
                 success: result.passed === true,
@@ -839,9 +867,9 @@ export default function FaceCamera({
             });
 
 
-            // Update parent only after successful registration
+            // Notify parent after successful facial registration
             if (
-                testMode === "write-test" &&
+                ["enrollment", "write-test"].includes(testMode) &&
                 result.passed === true &&
                 result.registered === true
             ) {
@@ -874,6 +902,7 @@ export default function FaceCamera({
                 submissionRef.current = null;
 
                 setSubmitting(false);
+
             }
         }
     }
@@ -1280,7 +1309,7 @@ export default function FaceCamera({
                     )}
 
 
-                    {storageTestEnabled && (
+                    {(storageTestEnabled || applicationEnrollmentReady) && (
 
                         <div className="face-consent">
 
@@ -1304,9 +1333,13 @@ export default function FaceCamera({
 
                                 <span>
 
-                                    I agree to store my facial embedding
-                                    extracted from this liveness video
-                                    in Firebase for development testing.
+                                    {isApplicationEnrollment
+
+                                        ? "I agree to register and store my facial embedding in Firebase for attendance identity verification."
+
+                                        : "I agree to store my facial embedding extracted from this liveness video in Firebase for development testing."
+
+                                    }
 
                                 </span>
 
@@ -1325,12 +1358,28 @@ export default function FaceCamera({
                                 }
 
                                 onClick={() =>
-                                    submitLiveFace("write-test")
+
+                                    submitLiveFace(
+
+                                        isApplicationEnrollment
+
+                                            ? "enrollment"
+
+                                            : "write-test"
+
+                                    )
+
                                 }
 
                             >
 
-                                Test Live Face Registration
+                                {isApplicationEnrollment
+
+                                    ? "Register Face"
+
+                                    : "Test Live Face Registration"
+
+                                }
 
                             </button>
 

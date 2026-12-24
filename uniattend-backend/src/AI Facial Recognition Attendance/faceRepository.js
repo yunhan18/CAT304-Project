@@ -132,11 +132,50 @@ export function createFaceRepository(db) {
         };
     }
 
+    // Retrieve facial profile status without exposing its embedding
+    async function getFaceProfileStatus(studentId) {
+
+        validateStudentId(studentId);
+
+
+        const document = await collection
+            .doc(studentId)
+            .get();
+
+
+        if (!document.exists) {
+
+            return {
+
+                registered: false,
+
+                consentVersion: null
+
+            };
+        }
+
+
+        return {
+
+            registered: true,
+
+            consentVersion: document.get("consentVersion") || null
+
+        };
+    }
+
 
     return {
+
         saveFaceProfile,
+
         getFaceProfile,
+
         hasFaceProfile,
-        deleteFaceProfile
+
+        deleteFaceProfile,
+
+        getFaceProfileStatus
+
     };
 }

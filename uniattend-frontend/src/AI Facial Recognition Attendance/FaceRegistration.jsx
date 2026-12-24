@@ -8,7 +8,8 @@ import {
 
 import {
     api,
-    testFaceDeletion
+    deleteApplicationFaceProfile,
+    FACE_ENROLLMENT_CONSENT_VERSION
 } from "../User and System Management/api.js";
 
 import FaceCamera from "./FaceCamera.jsx";
@@ -27,6 +28,9 @@ export default function FaceRegistration({
     typeof onEnrollmentComplete === "function";
 
     const [registered, setRegistered] = useState(false);
+    const [applicationRegistered, setApplicationRegistered] = useState(false);
+    const [enrollmentEnabled, setEnrollmentEnabled] = useState(false);
+    const [enrollmentConsentVersion, setEnrollmentConsentVersion] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [cameraOpen, setCameraOpen] = useState(false);
@@ -38,18 +42,24 @@ export default function FaceRegistration({
     const liveTestEnabled =
         import.meta.env.DEV &&
         import.meta.env.VITE_FACE_LIVE_TEST_MODE === "true";
+    
+    const applicationEnrollmentAvailable =
+        enrollmentEnabled &&
+        enrollmentConsentVersion ===
+        FACE_ENROLLMENT_CONSENT_VERSION;
+
+    const registrationAvailable =
+        applicationEnrollmentAvailable ||
+        (!enrollmentEnabled && liveTestEnabled);
 
     const verificationTestEnabled =
+        !enrollmentEnabled &&
         liveTestEnabled &&
         import.meta.env.VITE_FACE_VERIFICATION_TEST_MODE === "true";
 
     const [deleting, setDeleting] = useState(false);
 
     const [deletionStatus, setDeletionStatus] = useState(null);
-
-    const deletionTestEnabled =
-        import.meta.env.DEV &&
-        import.meta.env.VITE_FACE_DELETION_TEST_MODE === "true";
 
 
     // Check facial registration status
@@ -64,19 +74,40 @@ export default function FaceRegistration({
                 const result = await api("face/status");
 
                 if (!cancelled) {
-                    setRegistered(result.registered);
+
+                    setRegistered(result.registered === true);
+
+                    setApplicationRegistered(
+                        result.applicationRegistered === true
+                    );
+
+                    setEnrollmentEnabled(
+                        result.enrollmentEnabled === true
+                    );
+
+                    setEnrollmentConsentVersion(
+                        result.enrollmentConsentVersion || null
+                    );
+
                 }
 
             } catch (error) {
 
                 if (!cancelled) {
-                    setError(error.message);
+
+                    setError(
+                        error.message ||
+                        "Unable to check facial registration status."
+                    );
+
                 }
 
             } finally {
 
                 if (!cancelled) {
+
                     setLoading(false);
+
                 }
             }
         }
@@ -94,7 +125,6 @@ export default function FaceRegistration({
 
         if (
             !registered ||
-            !deletionTestEnabled ||
             deleting ||
             cameraOpen
         ) {
@@ -115,10 +145,12 @@ export default function FaceRegistration({
 
         try {
 
-            const result = await testFaceDeletion(confirmed);
+            const result = await deleteApplicationFaceProfile(confirmed);
 
             // Reset registration state
             setRegistered(false);
+
+            setApplicationRegistered(false);
 
             setCameraOpen(false);
 
@@ -193,6 +225,21 @@ export default function FaceRegistration({
 
                     </div>
 
+                    {registered &&
+                        enrollmentEnabled &&
+                        !applicationRegistered && (
+
+                        <div className="ua-alert ua-alert-error">
+
+                            This profile was previously registered during
+                            development testing. Delete it and register
+                            your face again before using facial recognition
+                            for attendance.
+
+                        </div>
+
+                    )}
+
                     {deletionStatus && (
 
                         <div
@@ -216,34 +263,38 @@ export default function FaceRegistration({
                             <h4>Facial Data Consent</h4>
 
                             <p>
-                                Facial recognition is used to verify
-                                your identity for attendance purposes.
+                                Facial recognition is used to verify your
+                                identity for attendance purposes.
                             </p>
 
                             <p>
-                                The completed registration system will
-                                store a numerical facial embedding
-                                instead of your original photograph.
-                            </p>
-
-                            <p>
-                                During facial recognition testing, a short silent
-                                video will be recorded to capture your facial
-                                movements and liveness challenges.
+                                During facial registration, a short silent video
+                                will be recorded to capture your facial movements
+                                and complete the liveness challenges.
                             </p>
 
                             <p>
                                 When submitted, the recorded video will be sent
                                 to the backend and AI service for temporary
-                                facial recognition processing. The video will
-                                not be stored in Firebase.
+                                facial recognition processing.
                             </p>
 
                             <p>
-                                Facial extraction testing does not store a
-                                facial embedding. Controlled registration
-                                stores your numerical facial embedding in
-                                Firebase after additional consent.
+
+                                {applicationEnrollmentAvailable
+
+                                    ? "Your numerical facial embedding will be stored in Firebase after you provide explicit consent. You can remove your facial profile through account settings."
+
+                                    : "Facial extraction testing does not store a facial embedding. Controlled registration testing stores your numerical facial embedding after additional consent."
+
+                                }
+
+                            </p>
+
+                            <p>
+                                Facial registration is optional. You may delete
+                                your registered facial profile through your
+                                account settings.
                             </p>
 
                             <label className="face-consent-checkbox">
@@ -279,7 +330,7 @@ export default function FaceRegistration({
                         <button
                             type="button"
                             className="ua-btn ua-btn-primary"
-                            disabled={!consentGiven || !liveTestEnabled || deleting}
+                            disabled={!consentGiven || !registrationAvailable || deleting}
                             onClick={() => setCameraOpen(true)}
                         >
                             <Camera size={18} />
@@ -346,7 +397,6 @@ export default function FaceRegistration({
 
                     {!isEnrollment &&
                         registered &&
-                        deletionTestEnabled &&
                         !cameraOpen && (
 
                         <div className="face-delete-section">
@@ -369,7 +419,7 @@ export default function FaceRegistration({
 
                                 {deleting
                                     ? "Deleting Facial Profile..."
-                                    : "Delete Facial Profile (Test)"
+                                    : "Delete Facial Profile"
                                 }
                             </button>
 
@@ -381,7 +431,15 @@ export default function FaceRegistration({
 
                         <FaceCamera
 
-                            mode={registered ? "verification" : "registration"}
+                            mode={
+                                registered
+                                    ? "verification"
+                                    : applicationEnrollmentAvailable
+                                        ? "enrollment"
+                                        : "registration"
+                            }
+
+                            enrollmentConsentVersion={enrollmentConsentVersion}
 
                             onClose={() => {
 
@@ -393,6 +451,10 @@ export default function FaceRegistration({
                             onRegistered={() => {
 
                                 setRegistered(true);
+
+                                setApplicationRegistered(
+                                    applicationEnrollmentAvailable
+                                );
 
                                 setCameraOpen(false);
 

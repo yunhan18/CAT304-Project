@@ -729,3 +729,209 @@ export async function testLiveFaceVerification(
         "verification"
     );
 }
+
+export const FACE_ENROLLMENT_CONSENT_VERSION =
+    "face-enrollment-v1";
+
+
+// Request application facial enrollment challenge
+export async function requestApplicationFaceChallenge() {
+
+    const result = await api(
+        "face/enroll/challenge",
+        {}
+    );
+
+
+    if (
+        result.ok !== true ||
+        result.testMode !== false ||
+        result.purpose !== "enrollment" ||
+        typeof result.challengeId !== "string" ||
+        !result.challengeId ||
+        !Array.isArray(result.challenges) ||
+        result.challenges.length !== 3 ||
+        new Set(result.challenges).size !== 3 ||
+        !result.challenges.every(
+            step => ["blink", "left", "right"].includes(step)
+        ) ||
+        !Number.isFinite(result.issuedAt) ||
+        !Number.isFinite(result.expiresAt) ||
+        result.expiresAt <= result.issuedAt ||
+        result.durationSeconds !== 30
+    ) {
+
+        throw new Error(
+            "Invalid facial enrollment challenge."
+        );
+    }
+
+
+    return result;
+}
+
+
+// Register facial profile using liveness video
+export async function registerApplicationFace(
+    videoBlob,
+    challengeId,
+    consentVersion
+) {
+
+    if (
+        !(videoBlob instanceof Blob) ||
+        videoBlob.type.split(";")[0] !== "video/webm" ||
+        videoBlob.size === 0 ||
+        videoBlob.size > 5 * 1024 * 1024
+    ) {
+
+        throw new Error("Invalid liveness recording.");
+    }
+
+
+    if (
+        typeof challengeId !== "string" ||
+        !challengeId.trim()
+    ) {
+
+        throw new Error("Invalid liveness challenge.");
+    }
+
+
+    if (
+        consentVersion !== FACE_ENROLLMENT_CONSENT_VERSION
+    ) {
+
+        throw new Error("Facial enrollment consent is required.");
+    }
+
+
+    const params = new URLSearchParams({
+
+        challengeId,
+
+        consentVersion
+
+    });
+
+
+    const response = await apiFetch(
+
+        `face/enroll?${params}`,
+
+        {
+
+            method: "POST",
+
+            headers: {
+
+                "Content-Type": "video/webm",
+
+                "X-UniAttend": "1"
+
+            },
+
+            body: videoBlob
+
+        }
+
+    );
+
+
+    let result;
+
+
+    try {
+
+        result = await response.json();
+
+    } catch {
+
+        throw new Error(
+            "Invalid response from facial enrollment service."
+        );
+    }
+
+
+    if (!response.ok) {
+
+        const error = new Error(
+
+            result?.error || "Facial enrollment failed."
+
+        );
+
+        error.status = response.status;
+
+        error.reasonCode = result?.reasonCode;
+
+        throw error;
+    }
+
+
+    if (
+        !result ||
+        result.ok !== true ||
+        result.testMode !== false ||
+        typeof result.passed !== "boolean" ||
+        Object.hasOwn(result, "embedding")
+    ) {
+
+        throw new Error("Invalid facial enrollment result.");
+    }
+
+
+    if (
+        result.passed === true &&
+        (
+            response.status !== 201 ||
+            result.registered !== true ||
+            result.livenessPassed !== true ||
+            result.identityConsistent !== true ||
+            result.embeddingSize !== 512 ||
+            result.model !== "buffalo_l"
+        )
+    ) {
+
+        throw new Error("Invalid facial registration result.");
+    }
+
+
+    return result;
+}
+
+
+// Delete own facial profile
+export async function deleteApplicationFaceProfile(confirm) {
+
+    if (confirm !== true) {
+
+        throw new Error(
+            "Facial profile deletion must be confirmed."
+        );
+    }
+
+
+    const result = await api(
+
+        "face/profile/delete",
+
+        { confirm: true }
+
+    );
+
+
+    if (
+        result.ok !== true ||
+        result.registered !== false ||
+        result.testMode !== false
+    ) {
+
+        throw new Error(
+            "Invalid facial profile deletion response."
+        );
+    }
+
+
+    return result;
+}

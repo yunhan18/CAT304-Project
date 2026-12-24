@@ -1,10 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { ScanFace } from "lucide-react";
 
 import FaceRegistration from "./FaceRegistration.jsx";
 
 import "./FaceRecognition.css";
+
+import {
+    api,
+    FACE_ENROLLMENT_CONSENT_VERSION
+} from "../User and System Management/api.js";
 
 
 export default function FaceEnrollmentPrompt({
@@ -15,13 +20,92 @@ export default function FaceEnrollmentPrompt({
         useState(false);
 
 
-    const registrationAvailable =
+    const [registrationAvailable, setRegistrationAvailable] =
+        useState(false);
 
-        import.meta.env.DEV &&
+    const [checkingAvailability, setCheckingAvailability] =
+        useState(true);
 
-        import.meta.env.VITE_FACE_LIVE_TEST_MODE === "true" &&
 
-        import.meta.env.VITE_FACE_STORAGE_TEST_MODE === "true";
+    useEffect(() => {
+
+        let cancelled = false;
+
+
+        async function checkAvailability() {
+
+            try {
+
+                const status = await api("face/status");
+
+
+                if (!cancelled) {
+
+                    const developmentAvailable =
+
+                        import.meta.env.DEV &&
+
+                        import.meta.env.VITE_FACE_LIVE_TEST_MODE === "true" &&
+
+                        import.meta.env.VITE_FACE_STORAGE_TEST_MODE === "true";
+
+
+                    setRegistrationAvailable(
+
+                        status.registered === false &&
+
+                        (
+
+                            (
+                                status.enrollmentEnabled === true &&
+
+                                status.enrollmentConsentVersion ===
+                                    FACE_ENROLLMENT_CONSENT_VERSION
+                            )
+
+                            ||
+
+                            (
+                                status.enrollmentEnabled === false &&
+
+                                developmentAvailable
+                            )
+
+                        )
+
+                    );
+
+                }
+
+            } catch {
+
+                if (!cancelled) {
+
+                    setRegistrationAvailable(false);
+
+                }
+
+            } finally {
+
+                if (!cancelled) {
+
+                    setCheckingAvailability(false);
+
+                }
+            }
+        }
+
+
+        checkAvailability();
+
+
+        return () => {
+
+            cancelled = true;
+
+        };
+
+    }, []);
 
 
     return (
@@ -98,8 +182,13 @@ export default function FaceEnrollmentPrompt({
 
                             <div className="ua-alert">
 
-                                Facial registration testing is
-                                currently unavailable.
+                                {checkingAvailability
+
+                                    ? "Checking facial enrollment availability..."
+
+                                    : "Facial enrollment is currently unavailable. You may continue to the dashboard."
+
+                                }
 
                             </div>
 

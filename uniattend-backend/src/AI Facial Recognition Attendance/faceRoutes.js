@@ -45,6 +45,15 @@ import {
 // Initialize router and repository
 export const faceRoutes = Router();
 
+// Prevent caching of facial recognition API responses
+faceRoutes.use("/api/face", (req, res, next) => {
+
+    res.set("Cache-Control", "no-store");
+
+    next();
+
+});
+
 const repository = createFaceRepository(db);
 
 const replayGuard = createFaceReplayGuard();
@@ -60,6 +69,8 @@ const LIVE_TEST_CONSENT_VERSION = "test-live-v1";
 const LIVE_STORAGE_CONSENT_VERSION = "test-live-storage-v1";
 
 const LIVE_VERIFICATION_CONSENT_VERSION = "test-live-verify-v1";
+
+const APPLICATION_ENROLLMENT_CONSENT_VERSION = "face-enrollment-v1";
 
 const imageParser = express.raw({
     type: "image/jpeg",
@@ -100,11 +111,43 @@ function requireDevelopmentFaceTesting(req, res, next) {
 
     requireValue(
         process.env.NODE_ENV === "development" &&
-        process.env.FACE_DEVELOPMENT_TEST_MODE === "true",
+
+        process.env.FACE_DEVELOPMENT_TEST_MODE === "true" &&
+
+        process.env.FACE_ENROLLMENT_ENABLED !== "true",
 
         "Facial recognition development testing is disabled.",
 
         403
+    );
+
+    next();
+}
+
+// Check whether application facial enrollment is enabled
+function isApplicationEnrollmentEnabled() {
+
+    return (
+
+        process.env.FACE_ENROLLMENT_ENABLED === "true" &&
+
+        process.env.FACE_DEVELOPMENT_TEST_MODE !== "true"
+
+    );
+}
+
+
+// Restrict application enrollment to enabled environments
+function requireApplicationEnrollment(req, res, next) {
+
+    requireValue(
+
+        isApplicationEnrollmentEnabled(),
+
+        "Facial enrollment is currently unavailable.",
+
+        403
+
     );
 
     next();
@@ -393,7 +436,12 @@ function respondLiveServiceError(res, error) {
 
 
 // Return a failed liveness or identity consistency result
-function respondLiveFailure(res, result, purpose) {
+function respondLiveFailure(
+    res,
+    result,
+    purpose,
+    testMode = true
+) {
 
     const message =
         result.reasonCode === "IDENTITY_INCONSISTENT"
@@ -407,7 +455,7 @@ function respondLiveFailure(res, result, purpose) {
 
         ok: true,
 
-        testMode: true,
+        testMode: testMode,
 
         passed: false,
 
@@ -429,18 +477,40 @@ function respondLiveFailure(res, result, purpose) {
 
 // Endpoint 1: Check facial registration status
 faceRoutes.get(
+
     "/api/face/status",
+
     requireStudent,
+
     async (req, res) => {
 
-        const registered =
-            await repository.hasFaceProfile(req.uid);
+        const status =
+            await repository.getFaceProfileStatus(req.uid);
 
-        res.json({
+
+        return res.json({
+
             ok: true,
-            registered: registered
+
+            registered: status.registered,
+
+            applicationRegistered:
+
+                status.registered &&
+
+                status.consentVersion ===
+                    APPLICATION_ENROLLMENT_CONSENT_VERSION,
+
+            enrollmentEnabled:
+                isApplicationEnrollmentEnabled(),
+
+            enrollmentConsentVersion:
+                APPLICATION_ENROLLMENT_CONSENT_VERSION
+
         });
+
     }
+
 );
 
 
@@ -1290,6 +1360,339 @@ faceRoutes.post(
                 ? "Live facial verification successful."
 
                 : "Face does not match the registered profile."
+
+        });
+
+    }
+
+);
+
+// Endpoint 8: Generate application enrollment challenge
+faceRoutes.post(
+
+    "/api/face/enroll/challenge",
+
+    requireStudent,
+
+    requireApplicationEnrollment,
+
+    faceChallengeRateLimiter,
+
+    async (req, res) => {
+
+        // Validate request format
+        requireValue(
+
+            req.is("application/json"),
+
+            "JSON request is required.",
+
+            415
+
+        );
+
+
+        // Prevent enrollment if a profile already exists
+        const registered =
+            await repository.hasFaceProfile(req.uid);
+
+
+        requireValue(
+
+            !registered,
+
+            "Face is already registered.",
+
+            409
+
+        );
+
+
+        // Generate an application enrollment challenge
+        const challenge = createFaceChallenge(
+
+            req.uid,
+
+            "enrollment"
+
+        );
+
+
+        return res.status(201).json({
+
+            ok: true,
+
+            testMode: false,
+
+            ...challenge
+
+        });
+
+    }
+
+);
+
+// Endpoint 9: Application facial enrollment
+faceRoutes.post(
+
+    "/api/face/enroll",
+
+    requireStudent,
+
+    requireApplicationEnrollment,
+
+    (req, res, next) => {
+
+        // Validate facial enrollment consent
+        requireValue(
+
+            req.query.consentVersion ===
+                APPLICATION_ENROLLMENT_CONSENT_VERSION,
+
+            "Facial enrollment consent is required.",
+
+            400
+
+        );
+
+
+        // Accept only WebM video
+        requireValue(
+
+            req.is("video/webm"),
+
+            "Only WebM videos are supported.",
+
+            415
+
+        );
+
+
+        next();
+    },
+
+    faceRateLimiter,
+
+    videoParser,
+
+    async (req, res) => {
+
+        const studentId = req.uid;
+
+
+        // Validate and consume application enrollment challenge
+        const challenge = prepareLiveChallenge(
+
+            req,
+
+            res,
+
+            "enrollment"
+
+        );
+
+
+        if (!challenge) {
+
+            return;
+        }
+
+
+        // Prevent duplicate facial registration
+        const registered =
+            await repository.hasFaceProfile(studentId);
+
+
+        if (registered) {
+
+            return res.status(409).json({
+
+                error: "Face is already registered.",
+
+                reasonCode: "ALREADY_REGISTERED"
+
+            });
+        }
+
+
+        // Prevent video replay
+        if (!validateLiveVideoReplay(req, res)) {
+
+            return;
+        }
+
+
+        // Perform server-side liveness and identity validation
+        let aiResult;
+
+
+        try {
+
+            aiResult = await extractLiveEmbedding(
+
+                req.body,
+
+                challenge.challenges
+
+            );
+
+        } catch (error) {
+
+            return respondLiveServiceError(
+
+                res,
+
+                error
+
+            );
+        }
+
+
+        // Reject unsuccessful validation
+        if (!aiResult.passed) {
+
+            return respondLiveFailure(
+
+                res,
+
+                aiResult,
+
+                "registration",
+
+                false
+
+            );
+        }
+
+
+        // Recheck the student's account before storing facial data
+        const latestProfile =
+            await req.profileRef.get();
+
+
+        requireValue(
+
+            latestProfile.exists &&
+            latestProfile.get("role") === "student" &&
+            latestProfile.get("status") === "Active",
+
+            "Student account is no longer active.",
+
+            403
+
+        );
+
+
+        // Store validated facial profile
+        try {
+
+            await repository.saveFaceProfile(
+
+                studentId,
+
+                aiResult.embedding,
+
+                APPLICATION_ENROLLMENT_CONSENT_VERSION
+
+            );
+
+        } catch (error) {
+
+            if (
+                error.code === 6 ||
+                error.code === "already-exists"
+            ) {
+
+                return res.status(409).json({
+
+                    error: "Face is already registered.",
+
+                    reasonCode: "ALREADY_REGISTERED"
+
+                });
+            }
+
+            throw error;
+        }
+
+
+        // Return result without exposing facial embedding
+        return res.status(201).json({
+
+            ok: true,
+
+            testMode: false,
+
+            passed: true,
+
+            registered: true,
+
+            livenessPassed: true,
+
+            identityConsistent: true,
+
+            embeddingSize: aiResult.embeddingSize,
+
+            model: aiResult.model,
+
+            reasonCode: null,
+
+            message: "Facial profile registered successfully."
+
+        });
+
+    }
+
+);
+
+// Endpoint 10: Delete student's facial profile
+faceRoutes.post(
+
+    "/api/face/profile/delete",
+
+    requireStudent,
+
+    faceRateLimiter,
+
+    async (req, res) => {
+
+        // Validate request format
+        requireValue(
+
+            req.is("application/json"),
+
+            "JSON request is required.",
+
+            415
+
+        );
+
+
+        // Require explicit deletion confirmation
+        requireValue(
+
+            req.body?.confirm === true,
+
+            "Facial profile deletion must be confirmed.",
+
+            400
+
+        );
+
+
+        // Delete only the authenticated student's profile
+        await repository.deleteFaceProfile(req.uid);
+
+
+        return res.json({
+
+            ok: true,
+
+            testMode: false,
+
+            registered: false,
+
+            message: "Facial profile removed successfully."
 
         });
 

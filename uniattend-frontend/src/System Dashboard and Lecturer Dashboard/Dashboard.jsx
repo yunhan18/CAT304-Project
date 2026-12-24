@@ -21,7 +21,10 @@ import {
 import "./Connected.css";
 import { Badge, Field } from "../User and System Management/FormElements";
 import { SessionForm } from "../Location Verification and Attendance Session Management/SessionManagement";
-import { api } from "../User and System Management/api";
+import {
+    api,
+    FACE_ENROLLMENT_CONSENT_VERSION
+} from "../User and System Management/api";
 import { formatCampusDate, formatCampusTime, when } from "../User and System Management/campusTime";
 import Timetable from "./Timetable";
 import AdminPage from "../User and System Management/AdminPage";
@@ -83,7 +86,7 @@ export default function Dashboard() {
         });
 
 
-    const faceEnrollmentEnabled =
+    const developmentFaceEnrollmentEnabled =
 
         import.meta.env.DEV &&
 
@@ -245,16 +248,54 @@ export default function Dashboard() {
                     setPage("Overview");
 
 
-                    // Only new student registrations initiate onboarding
-                    updateFaceEnrollment(
+                    let pendingEnrollmentUid = null;
 
-                        faceEnrollmentEnabled
 
-                            ? newStudentUid
+                    if (newStudentUid) {
 
-                            : null
+                        try {
 
-                    );
+                            const status = await api("face/status");
+
+
+                            const available =
+
+                                (
+
+                                    status.enrollmentEnabled === true &&
+
+                                    status.enrollmentConsentVersion ===
+                                        FACE_ENROLLMENT_CONSENT_VERSION
+
+                                )
+
+                                ||
+
+                                (
+
+                                    status.enrollmentEnabled === false &&
+
+                                    developmentFaceEnrollmentEnabled
+
+                                );
+
+
+                            if (available && status.registered === false) {
+
+                                pendingEnrollmentUid = newStudentUid;
+
+                            }
+
+                        } catch {
+
+                            // Facial enrollment must not prevent successful sign-up.
+                            // The student can register later through Account Settings.
+
+                        }
+                    }
+
+
+                    updateFaceEnrollment(pendingEnrollmentUid);
 
 
                     await refresh();
@@ -265,7 +306,6 @@ export default function Dashboard() {
         );
     // Display optional facial enrollment after student sign-up
     if (
-        faceEnrollmentEnabled &&
         faceEnrollmentUid &&
         data.user.role === "student" &&
         data.user.id === faceEnrollmentUid
