@@ -15,7 +15,16 @@ import FaceCamera from "./FaceCamera.jsx";
 import "./FaceRecognition.css";
 
 
-export default function FaceRegistration() {
+export default function FaceRegistration({
+
+    onEnrollmentComplete,
+
+    onSkip
+
+} = {}) {
+
+    const isEnrollment =
+    typeof onEnrollmentComplete === "function";
 
     const [registered, setRegistered] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -279,7 +288,10 @@ export default function FaceRegistration() {
 
                     )}
 
-                    {registered && verificationTestEnabled && !cameraOpen && (
+                    {!isEnrollment &&
+                        registered &&
+                        verificationTestEnabled &&
+                        !cameraOpen && (
 
                         <div className="face-consent">
 
@@ -332,7 +344,8 @@ export default function FaceRegistration() {
 
                     )}
 
-                    {registered &&
+                    {!isEnrollment &&
+                        registered &&
                         deletionTestEnabled &&
                         !cameraOpen && (
 
@@ -384,12 +397,45 @@ export default function FaceRegistration() {
                                 setCameraOpen(false);
 
                                 setConsentGiven(false);
+
+                                // Continue onboarding after successful registration
+                                onEnrollmentComplete?.();
+
                             }}
 
                         />
 
                     )}
                 </>
+            )}
+
+            {isEnrollment && !cameraOpen && !deleting && (
+
+                <div className="face-consent">
+
+                    <button
+
+                        type="button"
+
+                        className="ua-btn ua-btn-full"
+
+                        onClick={
+                            registered
+                                ? onEnrollmentComplete
+                                : onSkip
+                        }
+
+                    >
+
+                        {registered
+                            ? "Continue to Dashboard"
+                            : "Skip for Now"
+                        }
+
+                    </button>
+
+                </div>
+
             )}
 
         </section>

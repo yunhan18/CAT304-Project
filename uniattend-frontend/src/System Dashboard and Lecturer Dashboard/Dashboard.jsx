@@ -30,6 +30,10 @@ import { useAttendanceDeadline } from "../Location Verification and Attendance S
 import AttendanceReport from "../Location Verification and Attendance Session Management/AttendanceReport";
 import { enableNotifications, listenForNotifications, notificationsAvailable } from "./notifications";
 import { AccountView, SignInView, hasResetCode, usePortalTheme } from "../User and System Management/AccountViews";
+import FaceEnrollmentPrompt from "../AI Facial Recognition Attendance/FaceEnrollmentPrompt.jsx";
+
+const FACE_ENROLLMENT_SESSION_KEY =
+    "uniattend-pending-face-enrollment";
 
 function CampusClock() {
     const [now, setNow] = useState(() => new Date());
@@ -60,10 +64,77 @@ export default function Dashboard() {
         [notice, setNotice] = useState(null),
         [busy, setBusy] = useState(false),
         [announcement, setAnnouncement] = useState(null);
+
+    const [faceEnrollmentUid, setFaceEnrollmentUid] =
+
+        useState(() => {
+
+            try {
+
+                return sessionStorage.getItem(
+                    FACE_ENROLLMENT_SESSION_KEY
+                );
+
+            } catch {
+
+                return null;
+            }
+
+        });
+
+
+    const faceEnrollmentEnabled =
+
+        import.meta.env.DEV &&
+
+        import.meta.env.VITE_FACE_LIVE_TEST_MODE === "true" &&
+
+        import.meta.env.VITE_FACE_STORAGE_TEST_MODE === "true";
+
     const { theme, changeTheme, resolvedTheme } = usePortalTheme();
     const ThemeIcon = theme === "system" ? Monitor : theme === "dark" ? Moon : Sun;
     const inFlight = useRef(false);
     const sessionVersion = useRef(0);
+
+    // Remember or clear pending facial enrollment
+    function updateFaceEnrollment(uid) {
+
+        const pendingUid =
+            typeof uid === "string" && uid.length > 0
+
+                ? uid
+
+                : null;
+
+
+        setFaceEnrollmentUid(pendingUid);
+
+
+        try {
+
+            if (pendingUid) {
+
+                sessionStorage.setItem(
+
+                    FACE_ENROLLMENT_SESSION_KEY,
+
+                    pendingUid
+
+                );
+
+            } else {
+
+                sessionStorage.removeItem(
+                    FACE_ENROLLMENT_SESSION_KEY
+                );
+            }
+
+        } catch {
+
+            // React state remains available if storage is disabled
+        }
+    }
+
     async function refresh() {
         const version = sessionVersion.current;
         try {
@@ -156,21 +227,81 @@ export default function Dashboard() {
         );
     if (!data || hasResetCode())
         return (
+
             <SignInView
+
                 authError={notice}
-                onAuthenticated={async () => {
+
+                onAuthenticated={async (
+                    { newStudentUid = null } = {}
+                ) => {
+
                     setNotice(null);
+
                     setCourse("");
+
                     setSelected(null);
+
                     setPage("Overview");
+
+
+                    // Only new student registrations initiate onboarding
+                    updateFaceEnrollment(
+
+                        faceEnrollmentEnabled
+
+                            ? newStudentUid
+
+                            : null
+
+                    );
+
+
                     await refresh();
+
                 }}
+
             />
         );
+    // Display optional facial enrollment after student sign-up
+    if (
+        faceEnrollmentEnabled &&
+        faceEnrollmentUid &&
+        data.user.role === "student" &&
+        data.user.id === faceEnrollmentUid
+    ) {
+
+        return (
+
+            <div data-theme={resolvedTheme}>
+
+                <FaceEnrollmentPrompt
+
+                    key={data.user.id}
+
+                    onContinue={() => {
+
+                        // Complete or skip facial enrollment
+                        updateFaceEnrollment(null);
+
+                        setPage("Overview");
+
+                        setSelected(null);
+
+                    }}
+
+                />
+
+            </div>
+
+        );
+    }
+
     async function logout() {
         await run(async () => {
             await api("logout");
             sessionVersion.current += 1;
+            updateFaceEnrollment(null);
             setData(null);
             setEdit(null);
             setAnnouncement(null);

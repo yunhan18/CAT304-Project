@@ -46,10 +46,31 @@ export function SignInView({ authError, onAuthenticated }) {
                     await onAuthenticated();
                 }}
                 onRegister={async (profile, password) => {
-                    // Create the Firebase Auth user first, then the matching Firestore profile.
+
+                    // Create Firebase Authentication account
                     await registerFirebase(profile.email, password);
-                    await api("account/register", profile);
-                    await onAuthenticated();
+
+
+                    // Create Firestore user profile
+                    const registration = await api(
+                        "account/register",
+                        profile
+                    );
+
+
+                    // Notify dashboard of new student registration
+                    await onAuthenticated({
+
+                        newStudentUid:
+                            profile.role === "student" &&
+                            typeof registration.uid === "string"
+
+                                ? registration.uid
+
+                                : null
+
+                    });
+
                 }}
                 onResetPassword={requestPasswordReset}
                 onVerifyResetCode={verifyResetCode}
